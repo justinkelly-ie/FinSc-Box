@@ -17,7 +17,7 @@ Finite-Science (Layer 4: Top-of-stack lab & audit suite)
 
 ## Modules
 
-- [`BoxInt.idr`](src/FinScBox/BoxInt.idr) — Arbitrary-precision signed integer multiplicity scalar (`BoxInt`) with total `O(log N)` binary/Euclidean division (`tdivPosBox`, `rdivPosBox`, `divBox`, `modBox`) bounded by `maxBitScanFuel`.
+- [`BoxInt.idr`](src/FinScBox/BoxInt.idr) — Arbitrary-precision signed integer multiplicity scalar (`BoxInt`) with total `O(log N)` binary/Euclidean division (`tdivPosBox`, `rdivPosBox`, `divBox`, `modBox`) via stack-unwinding `divModStepPos` (zero `List` allocation, `2^512` quotient range).
 - [`Interfaces.idr`](src/FinScBox/Interfaces.idr) — Coordinate interfaces (`MonoidCoord`, `GroupCoord`), constructive `SignedCoord` and `Space n`, multiplicity carriers (`SignedBit`, `MultisetBit`), and algebraic interfaces (`MultisetAlgebra`, `MultisetHadamard`, `MultisetOuter`).
 - [`Box.idr`](src/FinScBox/Box.idr) — Height-cached zero-pruning AVL container (`Box c k`) and symmetry-compressed 2-parameter `Maxel c a b form` (`GeneralForm`, `SymForm`, `AntisymForm`, `DiagAntisymForm`).
 - [`HereditaryMSet.idr`](src/FinScBox/HereditaryMSet.idr) — Recursive `HereditaryMSet c` / `PureMultiset`, `PureMultiset` Goh spread polynumbers (`spreadZHMSet`, `gohPsiMaxelUpTo`), intrinsic `GohBound`/`AnyGohBound`, `Time` horizons, `TimeStream`, Bresenham `paceStreamStep`, and `freezeStateStreamWith`/`freezeTimeStreamWith`.

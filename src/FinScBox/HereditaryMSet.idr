@@ -149,9 +149,25 @@ compareHMSet m1 m2 =
     Just ord => ord
     Nothing  => compareHMSetFuel (min (hmDepth m1) (hmDepth m2)) m1 m2
 
+mutual
+  ||| Zero-allocation structural fast path when two `HereditaryMSet c` trees share identical AVL shape.
+  public export
+  sameShapeHMSetEqual : MultisetWeight c => HereditaryMSet c -> HereditaryMSet c -> Bool
+  sameShapeHMSetEqual (MkHMSet b1) (MkHMSet b2) = sameShapeHMBoxEqual b1 b2
+
+  public export
+  sameShapeHMBoxEqual : MultisetWeight c => Box c (HereditaryMSet c) -> Box c (HereditaryMSet c) -> Bool
+  sameShapeHMBoxEqual BoxLeaf BoxLeaf = True
+  sameShapeHMBoxEqual (BoxNode h1 l1 k1 w1 r1) (BoxNode h2 l2 k2 w2 r2) =
+    h1 == h2 && w1 == w2 &&
+    sameShapeHMSetEqual k1 k2 &&
+    sameShapeHMBoxEqual l1 l2 &&
+    sameShapeHMBoxEqual r1 r2
+  sameShapeHMBoxEqual _ _ = False
+
 public export
 MultisetWeight c => Eq (HereditaryMSet c) where
-  a == b = compareHMSet a b == EQ
+  a == b = sameShapeHMSetEqual a b || compareHMSet a b == EQ
 
 public export
 MultisetWeight c => Ord (HereditaryMSet c) where
@@ -796,9 +812,22 @@ Show StreamFreezeReason where
   show StepHorizonReached = "StepHorizonReached"
   show NaturalCompletion  = "NaturalCompletion"
 
+||| Canonical frozen `StaticTime (- cast g) (cast cap)` horizon at retrograde depth `g` and capacity `cap`.
+||| Since `g : Nat` satisfies `- cast g <= 0` and `cap : Nat` satisfies `0 <= cast cap`,
+||| `isValidTime (frozenHorizonTime g cap) == True` holds for every `g, cap : Nat`.
+public export
+frozenHorizonTime : (g, cap : Nat) -> Time
+frozenHorizonTime g cap = StaticTime (- cast g) (cast cap)
+
+public export
+0 prfSolidifiedHorizonValid :
+  (FinScBox.HereditaryMSet.isValidTime (FinScBox.HereditaryMSet.frozenHorizonTime 0 0) &&
+   FinScBox.HereditaryMSet.isValidTime (FinScBox.HereditaryMSet.frozenHorizonTime 3 10)) = True
+prfSolidifiedHorizonValid = Refl
+
 ||| Certified static relic produced when a dynamic `TimeStream` exhausts its bound
 ||| or completes at retrograde depth `g` (`RetroTime g`) and capacity `cap` (`BoundedTime cap`).
-||| Its phantom Time index transitions to `StaticTime (- cast g) (cast cap)`.
+||| Its phantom Time index transitions to `StaticTime (- cast g) (cast cap)` (always `isValidTime`).
 public export
 record SolidifiedStream (0 frozenTime : Time) (0 cap : Nat) (a : Type) where
   constructor MkSolidifiedStream

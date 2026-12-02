@@ -43,6 +43,24 @@ public export
 zoomedPureLens : (spaceShift, timeShift : PureMultiset) -> (PureMultiset -> out) -> ExternalLens PureMultiset out
 zoomedPureLens sShift tShift proj = MkExternalLens (\m => m) sShift tShift proj
 
+||| Evaluates a passive `ExternalLens` on `uIn : a`, packaging the untouched value as a
+||| linear `1 uOut : a` handle alongside a compile-time `QTT 0` non-perturbation witness `0 same : uOut = uIn`.
+public export
+observeLinearWith : {0 a : Type} -> ExternalLens a out -> (uIn : a) -> PureObservation uIn out
+observeLinearWith lens uIn = MkPureObs uIn (applyExternalLens lens uIn) Refl
+
+||| Sequentially composes two `ExternalLens` stages across a `PureMultiset` intermediate focus,
+||| summing their `spaceShift` and `timeShift` vectors via `addHMSet` (`[+1, -1] = []`) so
+||| opposing or collinear shifts fuse before running `zoomTime` / `zoomSpace`.
+public export
+composeExternalLens : ExternalLens PureMultiset out -> ExternalLens src PureMultiset -> ExternalLens src out
+composeExternalLens outer inner =
+  MkExternalLens
+    (inner.project . inner.focus)
+    (addHMSet inner.spaceShift outer.spaceShift)
+    (addHMSet inner.timeShift outer.timeShift)
+    (outer.project . outer.focus)
+
 public export
 0 prfExternalLensZeroShiftIsId :
   FinScBox.Lenses.applyExternalLens
@@ -58,3 +76,21 @@ public export
     FinScBox.BlackRedZoom.sampleUnitPairMSet
   = zoomSpace (blackShift 1) FinScBox.BlackRedZoom.sampleUnitPairMSet
 prfExternalLensSpaceZoomMatches = Refl
+
+public export
+0 prfExternalLensTimeZoomMatches :
+  FinScBox.Lenses.applyExternalLens
+    (FinScBox.Lenses.zoomedPureLens FinScBox.HereditaryMSet.emptyHMSet (blackShift 1) (\m => m))
+    FinScBox.BlackRedZoom.sampleUnitPairMSet
+  = zoomTime (blackShift 1) FinScBox.BlackRedZoom.sampleUnitPairMSet
+prfExternalLensTimeZoomMatches = Refl
+
+public export
+0 prfComposeExternalLensCancels :
+  FinScBox.Lenses.applyExternalLens
+    (FinScBox.Lenses.composeExternalLens
+      (FinScBox.Lenses.zoomedPureLens (redShift 1) (redShift 2) (\m => m))
+      (FinScBox.Lenses.zoomedPureLens (blackShift 1) (blackShift 2) (\m => m)))
+    FinScBox.BlackRedZoom.sampleUnitPairMSet
+  = FinScBox.BlackRedZoom.sampleUnitPairMSet
+prfComposeExternalLensCancels = Refl

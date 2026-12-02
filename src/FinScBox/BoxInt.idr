@@ -18,42 +18,47 @@ record BoxInt where
 unwrapBox : BoxInt -> Integer
 unwrapBox (MkBoxInt v) = v
 
-||| Builds descending `(powerOfTwo, shiftedDenominator)` pairs for O(log N) binary division.
 public export
-buildPow2Pairs : Nat -> Integer -> Integer -> Integer -> List (Integer, Integer) -> List (Integer, Integer)
-buildPow2Pairs Z _ _ _ acc = acc
-buildPow2Pairs (S fuel) num bit curDen acc =
-  if curDen > num
-    then acc
-    else buildPow2Pairs fuel num (bit + bit) (curDen + curDen) ((bit, curDen) :: acc)
+finishDivModBit : Integer -> (Integer, Integer) -> (Integer, Integer)
+finishDivModBit den (q2, rem) =
+  let qShift = if q2 == 0 then 0 else 2 * q2
+  in if rem >= den
+       then (qShift + 1, rem - den)
+       else (qShift, rem)
 
-||| Consumes `(powerOfTwo, shiftedDenominator)` pairs to yield exact `(quotient, remainder)`.
+||| First-order stack-unwinding binary division (`O(log N)` steps, zero `List` or closure allocation,
+||| `O(1)` strict `QTT 0` NbE literals at every bit step). Covers quotients up to `2^512`.
 public export
-consumePow2Pairs : Integer -> Integer -> List (Integer, Integer) -> (Integer, Integer)
-consumePow2Pairs rem q [] = (q, rem)
-consumePow2Pairs rem q ((bit, d) :: xs) =
-  if rem >= d
-    then consumePow2Pairs (rem - d) (q + bit) xs
-    else consumePow2Pairs rem q xs
+divModStepPos : Nat -> Integer -> Integer -> (Integer, Integer)
+divModStepPos Z        num _   = (0, num)
+divModStepPos (S fuel) num den =
+  if num < den
+    then (0, num)
+    else finishDivModBit den (divModStepPos fuel num (2 * den))
 
-||| Maximum bit-doubling scan fuel for `O(log N)` binary division and decimal rendering.
-public export
-maxBitScanFuel : Nat
-maxBitScanFuel = 128
-
-||| Total O(log N) binary integer division and remainder on positive integers (`assert_total`-free).
+||| Total O(log N) binary integer division and remainder on positive integers (`assert_total`-free, zero `List` allocation).
 public export
 divModIntegerPos : Integer -> Integer -> (Integer, Integer)
 divModIntegerPos num den =
   if den <= 0 || num <= 0
     then (0, if num <= 0 then 0 else num)
-    else consumePow2Pairs num 0 (buildPow2Pairs 128 num 1 den [])
-    else consumePow2Pairs num 0 (buildPow2Pairs maxBitScanFuel num 1 den [])
+    else divModStepPos 512 num den
 
 ||| Total O(log N) binary integer quotient on positive integers (`assert_total`-free).
 public export
 divIntegerPos : Integer -> Integer -> Integer
 divIntegerPos num den = fst (divModIntegerPos num den)
+
+public export
+finishEuclidSign : Integer -> Integer -> Integer -> (Integer, Integer) -> (Integer, Integer)
+finishEuclidSign a b absB (q0, r0) =
+  if a >= 0
+    then if b > 0 then (q0, r0) else (-q0, r0)
+    else if r0 == 0
+      then if b > 0 then (-q0, 0) else (q0, 0)
+      else let qNeg = -(q0 + 1)
+               rNeg = absB - r0
+           in if b > 0 then (qNeg, rNeg) else (-qNeg, rNeg)
 
 ||| Total O(log N) Euclidean integer division and remainder (`a = q * b + r`, `0 <= r < |b|`,
 ||| returning `(0, 0)` when `b == 0`; `assert_total`-free).
@@ -63,21 +68,12 @@ divModIntegerEuclid a b =
   if b == 0
     then (0, 0)
     else
-      let absA      = if a < 0 then -a else a
-          absB      = if b < 0 then -b else b
-          (q0, r0)  = divModIntegerPos absA absB
-          (qPos, r) = if a >= 0
-                        then (q0, r0)
-                        else if r0 == 0
-                          then (-q0, 0)
-                          else (-(q0 + 1), absB - r0)
-      in if b > 0 then (qPos, r) else (-qPos, r)
+      let absA = if a < 0 then -a else a
+          absB = if b < 0 then -b else b
+      in finishEuclidSign a b absB (divModIntegerPos absA absB)
 
-||| Symmetric truncating division by a strictly positive integer denominator (`assert_total`-free).
 ||| Symmetric truncating division by a strictly positive `BoxInt` denominator (`assert_total`-free).
 public export
-tdivPosBox : BoxInt -> Integer -> BoxInt
-tdivPosBox (MkBoxInt v) den =
 tdivPosBox : BoxInt -> BoxInt -> BoxInt
 tdivPosBox (MkBoxInt v) (MkBoxInt den) =
   if den <= 0
@@ -87,11 +83,8 @@ tdivPosBox (MkBoxInt v) (MkBoxInt den) =
       else MkBoxInt (-(divIntegerPos (-v) den))
 
 ||| Symmetric nearest-integer division (half toward zero for even denominators,
-||| exact nearest integer for odd denominators) by a strictly positive integer (`assert_total`-free).
 ||| exact nearest integer for odd denominators) by a strictly positive `BoxInt` (`assert_total`-free).
 public export
-rdivPosBox : BoxInt -> Integer -> BoxInt
-rdivPosBox (MkBoxInt v) den =
 rdivPosBox : BoxInt -> BoxInt -> BoxInt
 rdivPosBox (MkBoxInt v) (MkBoxInt den) =
   if den <= 0
@@ -104,7 +97,6 @@ rdivPosBox (MkBoxInt v) (MkBoxInt den) =
 ||| Symmetric truncating division by 2 directly on signed `BoxInt` (`assert_total`-free).
 public export
 tdiv2Box : BoxInt -> BoxInt
-tdiv2Box b = tdivPosBox b 2
 tdiv2Box b = tdivPosBox b (MkBoxInt 2)
 
 ||| Total O(log |v|) odd-parity predicate directly on signed `BoxInt` (`assert_total`-free).

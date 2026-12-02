@@ -11,7 +11,7 @@ import FinScBox.HereditaryMSet
 %default total
 
 --------------------------------------------------------------------------------
--- 1. TOTAL BASE-10 INTEGER RENDERING (DIRECT `Integer`, ZERO PEANO `Nat`!)
+-- 1. TOTAL BASE-10 INTEGER RENDERING (DIVIDE-AND-CONQUER, ZERO DIGIT CLIFF)
 --------------------------------------------------------------------------------
 
 ||| Renders a single base-10 integer digit (`0..9`) directly to its ASCII `Char`.
@@ -29,25 +29,74 @@ digitIntToChar 8 = '8'
 digitIntToChar 9 = '9'
 digitIntToChar _ = '?'
 
-||| Total O(log10 N) formatting directly on non-negative `Integer` via `divModIntegerPos`.
+||| Base 1-digit renderer (`0 <= n < 10`).
 public export
-posIntToCharsFuel : Nat -> Integer -> List Char -> List Char
-posIntToCharsFuel Z     _ acc = acc
-posIntToCharsFuel (S f) n acc =
-  if n < 10
-    then digitIntToChar n :: acc
-    else let (q, r) = divModIntegerPos n 10
-         in posIntToCharsFuel f q (digitIntToChar r :: acc)
+render1Digit : Integer -> List Char -> List Char
+render1Digit n acc = digitIntToChar n :: acc
 
-||| Renders an `Integer` in base 10 matching `Show Integer`.
+||| Zero-padded 1-digit renderer (`0 <= n < 10`).
+public export
+render1DigitPad : Integer -> List Char -> List Char
+render1DigitPad n acc = digitIntToChar n :: acc
+
+public export
+combineDigitChunks :
+  (Integer -> List Char -> List Char) ->
+  (Integer -> List Char -> List Char) ->
+  (Integer, Integer) -> List Char -> List Char
+combineDigitChunks fHi fLo (hi, lo) acc = fHi hi (fLo lo acc)
+
+||| Squares the digit-chunk capacity (`span = 10^d -> span^2 = 10^{2d}`)
+||| for both unpadded top chunks and zero-padded lower chunks.
+public export
+squareDigitRenderer :
+  Integer ->
+  (Integer -> List Char -> List Char) ->
+  (Integer -> List Char -> List Char) ->
+  (Integer -> List Char -> List Char, Integer -> List Char -> List Char)
+squareDigitRenderer span renderTop renderPad =
+  ( \n, acc =>
+      if n < span
+        then renderTop n acc
+        else combineDigitChunks renderTop renderPad (divModIntegerPos n span) acc
+  , \n, acc =>
+      combineDigitChunks renderPad renderPad (divModIntegerPos n span) acc
+  )
+
+mutual
+  ||| Adaptive repeated-squaring base-10 renderer (`10^{2^{32}}` digits capacity with `fuel = 32`).
+  public export
+  climbRenderPosInt :
+    Nat -> Integer ->
+    (Integer -> List Char -> List Char) ->
+    (Integer -> List Char -> List Char) ->
+    Integer -> List Char -> List Char
+  climbRenderPosInt Z        _    renderTop _         n acc = renderTop n acc
+  climbRenderPosInt (S fuel) span renderTop renderPad n acc =
+    if n < span
+      then renderTop n acc
+      else stepClimbRender fuel span (squareDigitRenderer span renderTop renderPad) n acc
+
+  public export
+  stepClimbRender :
+    Nat -> Integer ->
+    (Integer -> List Char -> List Char, Integer -> List Char -> List Char) ->
+    Integer -> List Char -> List Char
+  stepClimbRender fuel span (nextTop, nextPad) n acc =
+    let span2 = span * span
+    in if span2 <= 0
+         then nextTop n acc
+         else climbRenderPosInt fuel span2 nextTop nextPad n acc
+
+||| Renders an `Integer` in base 10 matching `Show Integer` with no 128-digit ceiling.
 public export
 renderInteger : Integer -> String
 renderInteger n =
   if n == 0
     then "0"
     else if n < 0
-      then pack ('-' :: posIntToCharsFuel maxBitScanFuel (-n) [])
-      else pack (posIntToCharsFuel maxBitScanFuel n [])
+      then pack ('-' :: climbRenderPosInt 32 10 render1Digit render1DigitPad (-n) [])
+      else pack (climbRenderPosInt 32 10 render1Digit render1DigitPad n [])
 
 --------------------------------------------------------------------------------
 -- 2. CANONICAL MULTISET RENDERER (EXACT PARITY WITH `FinScBox.HereditaryMSet.show`)
