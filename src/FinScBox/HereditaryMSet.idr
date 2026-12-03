@@ -417,6 +417,17 @@ public export
 polyMonomialDeg : PureMultiset -> Nat
 polyMonomialDeg m = maybe 0 boxToNat (extractScalarKeyHMSet m)
 
+||| Algebraic derivative `d/dx` on univariate `PureMultiset` polynomials in `Z[x]`:
+||| `c * x^0 -> 0`, `c * x^(S d) -> (c * cast (S d)) * x^d`.
+public export
+derivePolyHMSet : PureMultiset -> PureMultiset
+derivePolyHMSet (MkHMSet b) =
+  MkHMSet (foldBox (\k, c, acc =>
+                      case polyMonomialDeg k of
+                        Z     => acc
+                        S deg => addAtKeyBox (scalarKeyHMSet (cast deg)) (c * cast (S deg)) acc)
+                   BoxLeaf b)
+
 ||| Extracts `(leadDeg, leadCoeff)` of a non-zero `PureMultiset` polynomial in `Z[x]`.
 public export
 polyLeadTerm : PureMultiset -> Maybe (Nat, BoxInt)

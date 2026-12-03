@@ -680,12 +680,6 @@ transposeBox m =
             if isZero w then acc else addAtPairBox y x w acc)
           BoxLeaf m
 
-public export
-addRowBucketProducts : Ord a => Ord c => MultisetWeight w => a -> w -> List (c, w) -> Box w (a, c) -> Box w (a, c)
-addRowBucketProducts _ _  []             acc = acc
-addRowBucketProducts a w1 ((c, w2) :: xs) acc =
-  addRowBucketProducts a w1 xs (addAtPairBox a c (mulWeight w1 w2) acc)
-
 ||| Row-indexed sparse pixel-fusion contraction: `[a, b] * [b, c] -> [a, c]` in O(|M2| log |M2| + work).
 public export
 composeBox : Ord a => Ord b => Ord c => MultisetWeight w =>
@@ -696,12 +690,12 @@ composeBox m1 m2 =
   let rows2 = foldBox (\(b2, c), w2, acc =>
                          if isZero w2 then acc
                          else alterBoxWith (compare b2) (\() => b2)
-                                (\cur => Just ((c, w2) :: fromMaybe [] cur)) acc)
+                                (\cur => Just (addAtKeyBox c w2 (fromMaybe BoxLeaf cur))) acc)
                       BoxLeaf m2
   in foldBox (\(a, b1), w1, acc =>
-                if isZero w1
-                  then acc
-                  else addRowBucketProducts a w1 (lookupWithDefault [] (compare b1) rows2) acc)
+                if isZero w1 then acc
+                else foldBox (\c, w2, acc1 => addAtPairBox a c (mulWeight w1 w2) acc1)
+                             acc (lookupWithDefault BoxLeaf (compare b1) rows2))
              BoxLeaf m1
 
 ||| Trace of a square 2D multiset: sums multiplicities on the diagonal a1 == a2.
