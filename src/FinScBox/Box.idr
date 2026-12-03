@@ -972,22 +972,26 @@ lookupMaxel {form = AntisymForm}     x y (MkMaxel m) = lookupHalfBox @{ordA} @{m
 lookupMaxel {form = DiagAntisymForm} x y (MkMaxel m) = lookupHalfBox @{ordA} @{mw} True  True  x y m
 
 public export
+updateMaxelEdge :
+  {auto ordA : Ord a} -> {auto ordB : Ord b} -> {auto mw : MultisetWeight c} ->
+  {form : MaxelForm a b} -> Bool -> a -> b -> c -> Maxel c a b form -> Maxel c a b form
+updateMaxelEdge {form = GeneralForm}     False x y w (MkMaxel m) = MkMaxel (setPairBox @{ordA} @{ordB} @{mw} x y w m)
+updateMaxelEdge {form = GeneralForm}     True  x y w (MkMaxel m) = MkMaxel (addAtPairBox @{ordA} @{ordB} @{mw} x y w m)
+updateMaxelEdge {form = SymForm}         isAdd x y w (MkMaxel m) = MkMaxel (updateHalfBox @{ordA} @{mw} isAdd True  False x y w m)
+updateMaxelEdge {form = AntisymForm}     isAdd x y w (MkMaxel m) = MkMaxel (updateHalfBox @{ordA} @{mw} isAdd False True  x y w m)
+updateMaxelEdge {form = DiagAntisymForm} isAdd x y w (MkMaxel m) = MkMaxel (updateHalfBox @{ordA} @{mw} isAdd True  True  x y w m)
+
+public export
 setMaxelEdge :
   {auto ordA : Ord a} -> {auto ordB : Ord b} -> {auto mw : MultisetWeight c} ->
   {form : MaxelForm a b} -> a -> b -> c -> Maxel c a b form -> Maxel c a b form
-setMaxelEdge {form = GeneralForm}     x y w (MkMaxel m) = MkMaxel (setPairBox @{ordA} @{ordB} @{mw} x y w m)
-setMaxelEdge {form = SymForm}         x y w (MkMaxel m) = MkMaxel (updateHalfBox @{ordA} @{mw} False True  False x y w m)
-setMaxelEdge {form = AntisymForm}     x y w (MkMaxel m) = MkMaxel (updateHalfBox @{ordA} @{mw} False False True  x y w m)
-setMaxelEdge {form = DiagAntisymForm} x y w (MkMaxel m) = MkMaxel (updateHalfBox @{ordA} @{mw} False True  True  x y w m)
+setMaxelEdge = updateMaxelEdge @{ordA} @{ordB} @{mw} {form} False
 
 public export
 addAtMaxelEdge :
   {auto ordA : Ord a} -> {auto ordB : Ord b} -> {auto mw : MultisetWeight c} ->
   {form : MaxelForm a b} -> a -> b -> c -> Maxel c a b form -> Maxel c a b form
-addAtMaxelEdge {form = GeneralForm}     x y w (MkMaxel m) = MkMaxel (addAtPairBox @{ordA} @{ordB} @{mw} x y w m)
-addAtMaxelEdge {form = SymForm}         x y w (MkMaxel m) = MkMaxel (updateHalfBox @{ordA} @{mw} True True  False x y w m)
-addAtMaxelEdge {form = AntisymForm}     x y w (MkMaxel m) = MkMaxel (updateHalfBox @{ordA} @{mw} True False True  x y w m)
-addAtMaxelEdge {form = DiagAntisymForm} x y w (MkMaxel m) = MkMaxel (updateHalfBox @{ordA} @{mw} True True  True  x y w m)
+addAtMaxelEdge = updateMaxelEdge @{ordA} @{ordB} @{mw} {form} True
 
 public export
 singletonMaxelEdge :
@@ -1111,17 +1115,20 @@ hadamardMaxelByTag t1 t2 m1 m2 = go @{ordA} @{ordB} t1 t2 m1 m2
     hadKK : Ord k => Box c (k, k) -> Box c (k, k) -> Box c (k, k)
     hadKK = hadamardBox
 
+    toGen : {0 x, y : Type} -> {auto ox : Ord x} -> {auto oy : Ord y} -> {0 g : MaxelForm x y} ->
+            MaxelFormTag g -> Maxel c x y g -> Box c (x, y)
+    toGen TagGeneral     (MkMaxel m) = m
+    toGen TagSym         m = (toGeneralMaxel @{ox} @{mw} {form = SymForm} m).rawMaxelBox
+    toGen TagAntisym     m = (toGeneralMaxel @{ox} @{mw} {form = AntisymForm} m).rawMaxelBox
+    toGen TagDiagAntisym m = (toGeneralMaxel @{ox} @{mw} {form = DiagAntisymForm} m).rawMaxelBox
+
     go : {0 x, y : Type} -> {auto ox : Ord x} -> {auto oy : Ord y} ->
          {0 g1, g2 : MaxelForm x y} ->
          MaxelFormTag g1 -> MaxelFormTag g2 ->
          Maxel c x y g1 -> Maxel c x y g2 -> Maxel c x y (hadamardMaxelForm g1 g2)
     go TagGeneral     TagGeneral     (MkMaxel x1) (MkMaxel x2) = MkMaxel (hadamardBox x1 x2)
-    go TagGeneral     TagSym         (MkMaxel x1) x2           = MkMaxel (hadKK @{ox} x1 (toGeneralMaxel @{ox} @{mw} {form = SymForm} x2).rawMaxelBox)
-    go TagGeneral     TagAntisym     (MkMaxel x1) x2           = MkMaxel (hadKK @{ox} x1 (toGeneralMaxel @{ox} @{mw} {form = AntisymForm} x2).rawMaxelBox)
-    go TagGeneral     TagDiagAntisym (MkMaxel x1) x2           = MkMaxel (hadKK @{ox} x1 (toGeneralMaxel @{ox} @{mw} {form = DiagAntisymForm} x2).rawMaxelBox)
-    go TagSym         TagGeneral     x1           (MkMaxel x2) = MkMaxel (hadKK @{ox} (toGeneralMaxel @{ox} @{mw} {form = SymForm} x1).rawMaxelBox x2)
-    go TagAntisym     TagGeneral     x1           (MkMaxel x2) = MkMaxel (hadKK @{ox} (toGeneralMaxel @{ox} @{mw} {form = AntisymForm} x1).rawMaxelBox x2)
-    go TagDiagAntisym TagGeneral     x1           (MkMaxel x2) = MkMaxel (hadKK @{ox} (toGeneralMaxel @{ox} @{mw} {form = DiagAntisymForm} x1).rawMaxelBox x2)
+    go TagGeneral     t2             (MkMaxel x1) x2           = MkMaxel (hadamardBox x1 (toGen @{ox} @{oy} t2 x2))
+    go t1             TagGeneral     x1           (MkMaxel x2) = MkMaxel (hadamardBox (toGen @{ox} @{oy} t1 x1) x2)
     go TagSym         TagSym         (MkMaxel x1) (MkMaxel x2) = MkMaxel (hadKK @{ox} x1 x2)
     go TagAntisym     TagAntisym     (MkMaxel x1) (MkMaxel x2) = MkMaxel (hadKK @{ox} x1 x2)
     go TagDiagAntisym TagDiagAntisym (MkMaxel x1) (MkMaxel x2) = MkMaxel (hadKK @{ox} x1 x2)
@@ -1372,22 +1379,21 @@ public export
 isCanonicalBox : MultisetWeight c => Ord k => Box c k -> Bool
 isCanonicalBox = isCanonicalBoxBy (\_ => True)
 
-public export
-checkPairBox :
-  {auto ordA : Ord a} -> {auto ordB : Ord b} -> {auto mw : MultisetWeight c} ->
-  ((a, b) -> Bool) -> Box c (a, b) -> Bool
-checkPairBox = isCanonicalBoxBy
-
 ||| Sterling recognition predicate certifying canonical AVL invariants, zero-pruning,
 ||| and `form` half-storage (`x <= y` on `SymForm`/`DiagAntisymForm`, `x < y` on `AntisymForm`).
 public export
 isCanonicalMaxel :
   {auto ordA : Ord a} -> {auto ordB : Ord b} -> {auto mw : MultisetWeight c} ->
   {form : MaxelForm a b} -> Maxel c a b form -> Bool
-isCanonicalMaxel {form = GeneralForm}     (MkMaxel m) = checkPairBox @{ordA} @{ordB} @{mw} (\_ => True) m
-isCanonicalMaxel {form = SymForm}         (MkMaxel m) = checkPairBox @{ordA} @{ordA} @{mw} (\(x, y) => compare @{ordA} x y /= GT) m
-isCanonicalMaxel {form = AntisymForm}     (MkMaxel m) = checkPairBox @{ordA} @{ordA} @{mw} (\(x, y) => compare @{ordA} x y == LT) m
-isCanonicalMaxel {form = DiagAntisymForm} (MkMaxel m) = checkPairBox @{ordA} @{ordA} @{mw} (\(x, y) => compare @{ordA} x y /= GT) m
+isCanonicalMaxel {form} (MkMaxel m) =
+  case form of
+    GeneralForm     => chk @{ordA} @{ordB} (\_ => True) m
+    SymForm         => chk @{ordA} @{ordA} (\(x, y) => compare @{ordA} x y /= GT) m
+    AntisymForm     => chk @{ordA} @{ordA} (\(x, y) => compare @{ordA} x y == LT) m
+    DiagAntisymForm => chk @{ordA} @{ordA} (\(x, y) => compare @{ordA} x y /= GT) m
+  where
+    chk : {0 x, y : Type} -> {auto ox : Ord x} -> {auto oy : Ord y} -> ((x, y) -> Bool) -> Box c (x, y) -> Bool
+    chk = isCanonicalBoxBy
 
 public export
 mergeSplitChannels : MultisetWeight c => k -> c -> (Box c k, Box c k) -> (Box c k, Box c k) -> (Box c k, Box c k)

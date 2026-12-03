@@ -40,6 +40,15 @@ pythOddTieStep dDiff numD =
     else (-1)
 
 public export
+stepTowardZero : BoxInt -> BoxInt
+stepTowardZero v = if v > 0 then v - 1 else if v < 0 then v + 1 else 0
+
+public export
+stepTowardZeroOdd : (dDiff, numD, v : BoxInt) -> BoxInt
+stepTowardZeroOdd dDiff numD v =
+  if v /= 0 then stepTowardZero v else pythOddTieStep dDiff numD
+
+public export
 pythFallbackPair : (sSum, dDiff, numD, numU, rDen : BoxInt) -> (BoxInt, BoxInt)
 pythFallbackPair sSum dDiff numD numU rDen =
   let dRaw        = tdivPosBox numD rDen
@@ -47,18 +56,10 @@ pythFallbackPair sSum dDiff numD numU rDen =
       oddMismatch = isOddBox dRaw /= isOddBox sSum
   in if not oddMismatch
        then (dRaw, uRaw)
-       else if dRaw > 0
-         then (dRaw - 1, uRaw)
-         else if dRaw < 0
-           then (dRaw + 1, uRaw)
-           else
-             let dNew = pythOddTieStep dDiff numD
-                 uNew = if boxIsZero numD
-                          then if uRaw > 0 then uRaw - 1
-                               else if uRaw < 0 then uRaw + 1
-                               else uRaw
-                          else uRaw
-             in (dNew, uNew)
+       else
+         let dNew = stepTowardZeroOdd dDiff numD dRaw
+             uNew = if dRaw == 0 && boxIsZero numD then stepTowardZero uRaw else uRaw
+         in (dNew, uNew)
 
 public export
 pythChoosePair : (sSum, dDiff, numD, numU, rDen, eOld : BoxInt) -> (BoxInt, BoxInt)
@@ -66,35 +67,20 @@ pythChoosePair sSum dDiff numD numU rDen eOld =
   let dR          = rdivPosBox numD rDen
       uR          = rdivPosBox numU rDen
       oddMismatch = isOddBox dR /= isOddBox sSum
+      fallback    = pythFallbackPair sSum dDiff numD numU rDen
+      tryTwo      : BoxInt -> BoxInt -> (BoxInt, BoxInt)
+      tryTwo d1 d2 =
+        if sqPairBox d1 uR <= eOld then (d1, uR)
+        else if sqPairBox d2 uR <= eOld then (d2, uR)
+        else fallback
   in if not oddMismatch
-       then if sqPairBox dR uR <= eOld
-              then (dR, uR)
-              else pythFallbackPair sSum dDiff numD numU rDen
+       then if sqPairBox dR uR <= eOld then (dR, uR) else fallback
        else
          let prod = dR * rDen
-         in if prod < numD
-              then let d1 = dR + 1
-                   in if sqPairBox d1 uR <= eOld
-                        then (d1, uR)
-                        else let d2 = dR - 1
-                             in if sqPairBox d2 uR <= eOld
-                                  then (d2, uR)
-                                  else pythFallbackPair sSum dDiff numD numU rDen
-              else if prod > numD
-                then let d1 = dR - 1
-                     in if sqPairBox d1 uR <= eOld
-                          then (d1, uR)
-                          else let d2 = dR + 1
-                               in if sqPairBox d2 uR <= eOld
-                                    then (d2, uR)
-                                    else pythFallbackPair sSum dDiff numD numU rDen
-                else
-                  let dC = if dR > 0 then dR - 1
-                           else if dR < 0 then dR + 1
-                           else pythOddTieStep dDiff numD
-                  in if sqPairBox dC uR <= eOld
-                       then (dC, uR)
-                       else pythFallbackPair sSum dDiff numD numU rDen
+         in if prod < numD then tryTwo (dR + 1) (dR - 1)
+            else if prod > numD then tryTwo (dR - 1) (dR + 1)
+            else let dC = stepTowardZeroOdd dDiff numD dR
+                 in if sqPairBox dC uR <= eOld then (dC, uR) else fallback
 
 ||| Parametric `BoxInt` Pythagorean / Gaussian triple `(qtA, qtB, qtR)` (`qtA^2 + qtB^2 = qtR^2`),
 ||| forming a commutative `Monoid` under Gaussian composition with neutral `(1, 0, 1)`.
