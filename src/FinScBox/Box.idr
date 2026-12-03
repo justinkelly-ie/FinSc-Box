@@ -674,11 +674,7 @@ mulBoxWith = pairBoxWith combine
 ||| Pair coordinate transposition: swaps (a, b) -> (b, a).
 public export
 transposeBox : Ord a => Ord b => MultisetWeight c => Box c (a, b) -> Box c (b, a)
-transposeBox BoxLeaf = BoxLeaf
-transposeBox m =
-  foldBox (\(x, y), w, acc =>
-            if isZero w then acc else addAtPairBox y x w acc)
-          BoxLeaf m
+transposeBox = mapBox (\(x, y) => (y, x))
 
 ||| Row-indexed sparse pixel-fusion contraction: `[a, b] * [b, c] -> [a, c]` in O(|M2| log |M2| + work).
 public export
@@ -1185,15 +1181,6 @@ shiftConvolveMaxel {k} {form} (MkMaxel m) shiftBox =
                                          outer m)
                            BoxLeaf shiftBox
 
-||| Symmetric unit-step stencil `sum_{a in axes} ([+stepFn a] + [-stepFn a])` over any `GroupCoord k`.
-public export
-unitStencilBox : GroupCoord k => MultisetWeight c => (a -> k) -> Box d a -> Box c k
-unitStencilBox stepFn =
-  foldBox (\axKey, _, acc =>
-             let d = stepFn axKey
-             in addAtKeyBox (inverse d) oneWeight (addAtKeyBox d oneWeight acc))
-          BoxLeaf
-
 ||| Scales all entries of a `Box BoxInt k` by `num`, divides symmetrically by `den`,
 ||| and prunes magnitudes below `minCut` in a single O(N) pass.
 public export
@@ -1258,6 +1245,14 @@ foldMapBox f = foldBox (\k, w, acc => acc <+> f k w) neutral
 public export
 foldMapMaxel : Monoid m => (a -> b -> c -> m) -> Maxel c a b form -> m
 foldMapMaxel f (MkMaxel m) = foldMapBox (\(x, y), w => f x y w) m
+
+||| Symmetric unit-step stencil `sum_{a in axes} ([+stepFn a] + [-stepFn a])` over any `GroupCoord k`.
+public export
+unitStencilBox : GroupCoord k => MultisetWeight c => (a -> k) -> Box d a -> Box c k
+unitStencilBox stepFn =
+  supportBox . foldMapBox (\axKey, _ =>
+    let d = stepFn axKey
+    in singletonBox d (MkBoxInt 1) <+> singletonBox (coordSub origin d) (MkBoxInt 1))
 
 public export
 Ord k => MultisetWeight c => MultisetAlgebra c (Box c k) where
