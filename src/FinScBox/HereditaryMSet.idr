@@ -439,11 +439,11 @@ polyMonomialDeg m = maybe 0 boxToNat (extractScalarKeyHMSet m)
 public export
 derivePolyHMSet : PureMultiset -> PureMultiset
 derivePolyHMSet (MkHMSet b) =
-  MkHMSet (foldBox (\k, c, acc =>
-                      case polyMonomialDeg k of
-                        Z     => acc
-                        S deg => addAtKeyBox (scalarKeyHMSet (cast deg)) (c * cast (S deg)) acc)
-                   BoxLeaf b)
+  MkHMSet (foldMapBox (\k, c =>
+                         case polyMonomialDeg k of
+                           Z     => BoxLeaf
+                           S deg => singletonBox (scalarKeyHMSet (cast deg)) (c * cast (S deg)))
+                      b)
 
 ||| Extracts `(leadDeg, leadCoeff)` of a non-zero `PureMultiset` polynomial in `Z[x]`.
 public export
@@ -626,11 +626,6 @@ public export
 0 prfElementaryPolarityTwo : FinScBox.HereditaryMSet.elementaryPolarityCount = 2
 prfElementaryPolarityTwo = Refl
 
-||| Helper to calculate `2^n` for `Nat` buffer depth from `elementaryPolarityCount`.
-public export
-fastNatPower2 : Nat -> Nat
-fastNatPower2 = powWith 1 (*) elementaryPolarityCount
-
 ||| Monomorphic maximum on inductive Peano `Nat` for horizon bounds.
 public export
 boundMax : Nat -> Nat -> Nat
@@ -725,7 +720,7 @@ collectSupportStats (BoxNode _ left (MkHMSet innerBox) w right) =
 public export
 selfBoundOfHMSet : MultisetWeight c => HereditaryMSet c -> (AnyGohBound, Nat)
 selfBoundOfHMSet (MkHMSet rootBox) =
-  let treeBound  = fastNatPower2 (boxHeight rootBox)
+  let treeBound  = powNatNum elementaryPolarityCount (boxHeight rootBox)
       stats      = collectSupportStats rootBox
       cap        = stats.nnz + S stats.maxDeg
       ySteps     = gohBoundNat cap

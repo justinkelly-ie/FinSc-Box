@@ -1249,6 +1249,16 @@ public export
 Ord a => Ord b => MultisetWeight c => Monoid (Maxel c a b form) where
   neutral = emptyMaxel
 
+||| Universal monoidal fold over `Box c k`, lifting each active entry into any `Monoid m`.
+public export
+foldMapBox : Monoid m => (k -> c -> m) -> Box c k -> m
+foldMapBox f = foldBox (\k, w, acc => acc <+> f k w) neutral
+
+||| Universal monoidal fold over stored entries of `Maxel c a b form` into any `Monoid m`.
+public export
+foldMapMaxel : Monoid m => (a -> b -> c -> m) -> Maxel c a b form -> m
+foldMapMaxel f (MkMaxel m) = foldMapBox (\(x, y), w => f x y w) m
+
 public export
 Ord k => MultisetWeight c => MultisetAlgebra c (Box c k) where
   zeroM  = BoxLeaf
@@ -1409,11 +1419,6 @@ public export
 allMaxel : ((a, b) -> c -> Bool) -> Maxel c a b form -> Bool
 allMaxel p (MkMaxel m) = allBox p m
 
-||| Identity `SymForm` maxel supported on the keys of `dom`.
-public export
-idMaxelOn : Ord k => MultisetWeight c => Box c k -> Maxel c k k SymForm
-idMaxelOn dom = diagEmbedMaxel (supportBox dom)
-
 ||| Matrix commutator `[A, B] = A * B - B * A`.
 public export
 commutatorMaxel : Ord k => MultisetWeight c =>
@@ -1426,10 +1431,12 @@ anticommuteMaxel : Ord k => MultisetWeight c =>
                    Maxel c k k GeneralForm -> Maxel c k k GeneralForm -> Maxel c k k GeneralForm
 anticommuteMaxel (MkMaxel a) (MkMaxel b) = MkMaxel (unionBox (composeBox a b) (composeBox b a))
 
-||| Partitions any `Maxel c k k form` into disjoint diagonal (`M_diag`) and off-diagonal (`M_off`) sectors.
+||| Single-pass partition of `Maxel c k k form` into diagonal (`M_diag`) and off-diagonal (`M_off`) sectors.
 public export
 partitionDiagOffMaxel : Eq k => Maxel c k k form -> (Maxel c k k form, Maxel c k k form)
-partitionDiagOffMaxel m = (filterMaxel (==) m, offDiagMaxel m)
+partitionDiagOffMaxel (MkMaxel m) =
+  let (dB, oB) = partitionBox (\(x, y) => x == y) m
+  in (MkMaxel dB, MkMaxel oB)
 
 ||| Ordered `composeMaxel` fold along a path `u -> vs -> vEnd`.
 public export
