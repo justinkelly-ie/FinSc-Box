@@ -41,6 +41,14 @@ public export
 extractHMSetPair : HereditaryMSet c -> Maybe ((HereditaryMSet c, c), (HereditaryMSet c, c))
 extractHMSetPair (MkHMSet b) = extractBoxPair b
 
+||| O(1) extractor for scalar keys `{ [] : w }`, returning `Just w` or `Nothing`.
+public export
+extractScalarKeyHMSet : HereditaryMSet c -> Maybe c
+extractScalarKeyHMSet m =
+  case extractHMSetSingleton m of
+    Just (MkHMSet BoxLeaf, w) => Just w
+    _                         => Nothing
+
 ||| Constructs a zero-pruned singleton `HereditaryMSet c` (`{ k : w }`, or `[]` when `isZero w`).
 public export
 singletonHMSet : MultisetWeight c => HereditaryMSet c -> c -> HereditaryMSet c
@@ -76,13 +84,14 @@ mutual
   public export
   compareHMSetGo : MultisetWeight c => Maybe Nat -> Nat -> HereditaryMSet c -> HereditaryMSet c -> Maybe Ordering
   compareHMSetGo _ _ (MkHMSet BoxLeaf) (MkHMSet BoxLeaf) = Just EQ
-  compareHMSetGo _ _ (MkHMSet (BoxNode _ BoxLeaf (MkHMSet BoxLeaf) w1 BoxLeaf))
-                     (MkHMSet (BoxNode _ BoxLeaf (MkHMSet BoxLeaf) w2 BoxLeaf)) = Just (compare w1 w2)
-  compareHMSetGo probeCap depthFuel (MkHMSet b1) (MkHMSet b2) =
-    let stepFuel = case probeCap of
-                     Just cap => cap
-                     Nothing  => S (boxNodeCount b1 + boxNodeCount b2)
-    in compareZipperHMGo probeCap depthFuel stepFuel (pushLeftBox b1 BZNil) (pushLeftBox b2 BZNil)
+  compareHMSetGo probeCap depthFuel m1@(MkHMSet b1) m2@(MkHMSet b2) =
+    case (extractScalarKeyHMSet m1, extractScalarKeyHMSet m2) of
+      (Just w1, Just w2) => Just (compare w1 w2)
+      _ =>
+        let stepFuel = case probeCap of
+                         Just cap => cap
+                         Nothing  => S (boxNodeCount b1 + boxNodeCount b2)
+        in compareZipperHMGo probeCap depthFuel stepFuel (pushLeftBox b1 BZNil) (pushLeftBox b2 BZNil)
 
   public export
   compareZipperHMGo : MultisetWeight c =>
@@ -242,6 +251,35 @@ public export
 unwrapBoxLevel : MultisetWeight c => HereditaryMSet c -> HereditaryMSet c
 unwrapBoxLevel (MkHMSet b) = flattenHMSetBox b
 
+||| Extracts the sole key of a singleton `HereditaryMSet c` iff its multiplicity equals `expectedW`.
+public export
+extractSignedWrap : MultisetWeight c => Eq c => c -> HereditaryMSet c -> Maybe (HereditaryMSet c)
+extractSignedWrap expectedW m =
+  case extractHMSetSingleton m of
+    Just (inner, w) => if w == expectedW then Just inner else Nothing
+    Nothing         => Nothing
+
+||| Exact partial left-inverse of `wrapBox`: extracts `inner` from `wrapBox inner`.
+public export
+extractWrapBox : MultisetWeight c => Eq c => HereditaryMSet c -> Maybe (HereditaryMSet c)
+extractWrapBox = extractSignedWrap oneWeight
+
+||| Extracts a 2-entry `HereditaryMSet c` with outer weights `(outer1, outer2)` (in either key order)
+||| whose inner entries are signed wraps with weights `(inner1, inner2)`.
+public export
+extractSignedPair : MultisetWeight c => Eq c =>
+                    (outer1, outer2, inner1, inner2 : c) ->
+                    HereditaryMSet c ->
+                    Maybe (HereditaryMSet c, HereditaryMSet c)
+extractSignedPair outer1 outer2 inner1 inner2 m = do
+  ((k1, c1), (k2, c2)) <- extractHMSetPair m
+  (leftK, rightK) <- if c1 == outer1 && c2 == outer2 then Just (k1, k2)
+                     else if c1 == outer2 && c2 == outer1 then Just (k2, k1)
+                     else Nothing
+  a <- extractSignedWrap inner1 leftK
+  b <- extractSignedWrap inner2 rightK
+  Just (a, b)
+
 ||| Pairwise box convolution parameterized by an inner key-combining operation.
 public export
 convolveWith : MultisetWeight c =>
@@ -370,8 +408,7 @@ spreadZHMSet (S (S (S (S k)))) =
 ||| O(1) degree extractor for univariate polynomial keys `scalarKeyHMSet d` (`[]` -> `0`, `{[]:d}` -> `d`).
 public export
 polyMonomialDeg : PureMultiset -> Nat
-polyMonomialDeg (MkHMSet (BoxNode _ BoxLeaf (MkHMSet BoxLeaf) w BoxLeaf)) = boxToNat w
-polyMonomialDeg _ = 0
+polyMonomialDeg m = maybe 0 boxToNat (extractScalarKeyHMSet m)
 
 ||| Extracts `(leadDeg, leadCoeff)` of a non-zero `PureMultiset` polynomial in `Z[x]`.
 public export
@@ -637,11 +674,11 @@ collectSupportStats (BoxNode _ left (MkHMSet innerBox) w right) =
   let lStats     = collectSupportStats left
       rStats     = collectSupportStats right
       absW       = weightMagnitude w
-      childDeg   = case innerBox of
-                     BoxLeaf => 0
-                     BoxNode _ BoxLeaf (MkHMSet BoxLeaf) expW BoxLeaf =>
-                       weightMagnitude expW
-                     _ => boundMax (boxHeight innerBox) (maxWeightInBox (boxNestedDepth innerBox) innerBox)
+      childDeg   = case extractScalarKeyHMSet (MkHMSet innerBox) of
+                     Just expW => weightMagnitude expW
+                     Nothing   => case innerBox of
+                                    BoxLeaf => 0
+                                    _       => boundMax (boxHeight innerBox) (maxWeightInBox (boxNestedDepth innerBox) innerBox)
       selfNnz    = the Nat (if isZero w then 0 else 1)
       mergedNnz  = lStats.nnz + selfNnz + rStats.nnz
       mergedMass = lStats.totalMass + absW + rStats.totalMass

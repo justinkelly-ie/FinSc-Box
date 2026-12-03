@@ -1,6 +1,7 @@
 module FinScBox.Box
 
 import Data.List
+import public Data.Fin
 import public Data.DPair
 import public Data.Maybe
 import public FinScBox.BoxInt
@@ -163,39 +164,51 @@ deleteBox target (BoxNode _ l k w r) =
 -- 3. KEYED LOOKUPS, OVERWRITES & ACCUMULATING INSERTIONS
 ------------------------------------------------------------------------
 
+||| Generic AVL key-comparator lookup on `Box d k`, returning `def` when absent (no `MultisetWeight` constraint).
+public export
+lookupWithDefault : d -> (k -> Ordering) -> Box d k -> d
+lookupWithDefault def _   BoxLeaf = def
+lookupWithDefault def cmp (BoxNode _ l x w r) =
+  case cmp x of
+    EQ => w
+    LT => lookupWithDefault def cmp l
+    GT => lookupWithDefault def cmp r
+
+||| Generic AVL alter on `Box d k` (no `MultisetWeight` constraint).
+public export
+alterBoxWith : (k -> Ordering) -> (() -> k) -> (Maybe d -> Maybe d) -> Box d k -> Box d k
+alterBoxWith _ mkK f BoxLeaf =
+  case f Nothing of
+    Nothing => BoxLeaf
+    Just w  => BoxNode 1 BoxLeaf (mkK ()) w BoxLeaf
+alterBoxWith cmp mkK f (BoxNode _ l x cur r) =
+  case cmp x of
+    EQ => case f (Just cur) of
+            Nothing => deleteRootBoxNode l x r
+            Just w  => mkBoxNode l x w r
+    LT => balanceBoxNode (alterBoxWith cmp mkK f l) x cur r
+    GT => balanceBoxNode l x cur (alterBoxWith cmp mkK f r)
+
 ||| Generic zero-allocation key-comparator lookup on `Box c k`, returning `zeroWeight` when absent.
 public export
 lookupWith : MultisetWeight c => (k -> Ordering) -> Box c k -> c
-lookupWith _   BoxLeaf = zeroWeight
-lookupWith cmp (BoxNode _ l x w r) =
-  case cmp x of
-    EQ => w
-    LT => lookupWith cmp l
-    GT => lookupWith cmp r
+lookupWith = lookupWithDefault zeroWeight
 
 ||| Generic zero-pruning overwrite on `Box c k` using custom comparator `cmp` and lazy key constructor `mkK`.
 public export
 setWith : MultisetWeight c => (k -> Ordering) -> (() -> k) -> c -> Box c k -> Box c k
-setWith _ mkK w BoxLeaf =
-  if isZero w then BoxLeaf else BoxNode 1 BoxLeaf (mkK ()) w BoxLeaf
-setWith cmp mkK w (BoxNode _ l x cur r) =
-  case cmp x of
-    EQ => if isZero w then deleteRootBoxNode l x r else mkBoxNode l x w r
-    LT => balanceBoxNode (setWith cmp mkK w l) x cur r
-    GT => balanceBoxNode l x cur (setWith cmp mkK w r)
+setWith cmp mkK w = alterBoxWith cmp mkK (\_ => if isZero w then Nothing else Just w)
 
 ||| Generic zero-pruning accumulation on `Box c k` using custom comparator `cmp` and lazy key constructor `mkK`.
 public export
 addAtWith : MultisetWeight c => (k -> Ordering) -> (() -> k) -> c -> Box c k -> Box c k
-addAtWith _ mkK dw BoxLeaf =
-  if isZero dw then BoxLeaf else BoxNode 1 BoxLeaf (mkK ()) dw BoxLeaf
-addAtWith cmp mkK dw node@(BoxNode _ l x cur r) =
-  if isZero dw then node
-  else case cmp x of
-         EQ => let newW = addWeight cur dw
-               in if isZero newW then deleteRootBoxNode l x r else mkBoxNode l x newW r
-         LT => balanceBoxNode (addAtWith cmp mkK dw l) x cur r
-         GT => balanceBoxNode l x cur (addAtWith cmp mkK dw r)
+addAtWith cmp mkK dw m =
+  if isZero dw then m
+  else alterBoxWith cmp mkK
+         (\case
+            Nothing  => Just dw
+            Just cur => let newW = addWeight cur dw in if isZero newW then Nothing else Just newW)
+         m
 
 ||| Looks up a key in `Box c k`, returning `zeroWeight` when absent.
 public export
@@ -244,6 +257,22 @@ addAtPairBox x y = addAtWith (comparePairDirect x y) (\() => (x, y))
 public export
 fromListBox : Ord k => MultisetWeight c => List (k, c) -> Box c k
 fromListBox = foldl (\acc, (k, w) => addAtKeyBox k w acc) BoxLeaf
+
+||| Constructs a canonical `Box c (Fin n)` by tabulating `f : Fin n -> c`.
+public export
+tabulateFinBox : {n : Nat} -> MultisetWeight c => (Fin n -> c) -> Box c (Fin n)
+tabulateFinBox f = go n id BoxLeaf
+  where
+    go : (k : Nat) -> (Fin k -> Fin n) -> Box c (Fin n) -> Box c (Fin n)
+    go Z     _   acc = acc
+    go (S m) inj acc = go m (\x => inj (FS x)) (setBox (inj FZ) (f (inj FZ)) acc)
+
+||| O(log N) rightmost (maximum) key in `Box c k`, or `Nothing` for `BoxLeaf`.
+public export
+maxKeyBox : Box c k -> Maybe k
+maxKeyBox BoxLeaf             = Nothing
+maxKeyBox (BoxNode _ _ k _ BoxLeaf) = Just k
+maxKeyBox (BoxNode _ _ _ _ r) = maxKeyBox r
 
 ||| Constructs a zero-pruned singleton `Box c k`.
 public export
@@ -652,24 +681,6 @@ transposeBox m =
           BoxLeaf m
 
 public export
-insertRowBucket : Ord b => b -> (c, w) -> Box (List (c, w)) b -> Box (List (c, w)) b
-insertRowBucket key entry BoxLeaf = BoxNode 1 BoxLeaf key [entry] BoxLeaf
-insertRowBucket key entry (BoxNode _ l k vs r) =
-  case compare key k of
-    EQ => mkBoxNode l k (entry :: vs) r
-    LT => balanceBoxNode (insertRowBucket key entry l) k vs r
-    GT => balanceBoxNode l k vs (insertRowBucket key entry r)
-
-public export
-lookupRowBucket : Ord b => b -> Box (List (c, w)) b -> List (c, w)
-lookupRowBucket _ BoxLeaf = []
-lookupRowBucket key (BoxNode _ l k vs r) =
-  case compare key k of
-    EQ => vs
-    LT => lookupRowBucket key l
-    GT => lookupRowBucket key r
-
-public export
 addRowBucketProducts : Ord a => Ord c => MultisetWeight w => a -> w -> List (c, w) -> Box w (a, c) -> Box w (a, c)
 addRowBucketProducts _ _  []             acc = acc
 addRowBucketProducts a w1 ((c, w2) :: xs) acc =
@@ -683,12 +694,14 @@ composeBox BoxLeaf _ = BoxLeaf
 composeBox _ BoxLeaf = BoxLeaf
 composeBox m1 m2 =
   let rows2 = foldBox (\(b2, c), w2, acc =>
-                         if isZero w2 then acc else insertRowBucket b2 (c, w2) acc)
+                         if isZero w2 then acc
+                         else alterBoxWith (compare b2) (\() => b2)
+                                (\cur => Just ((c, w2) :: fromMaybe [] cur)) acc)
                       BoxLeaf m2
   in foldBox (\(a, b1), w1, acc =>
                 if isZero w1
                   then acc
-                  else addRowBucketProducts a w1 (lookupRowBucket b1 rows2) acc)
+                  else addRowBucketProducts a w1 (lookupWithDefault [] (compare b1) rows2) acc)
              BoxLeaf m1
 
 ||| Trace of a square 2D multiset: sums multiplicities on the diagonal a1 == a2.
@@ -1390,4 +1403,26 @@ public export
 splitBoxChannels : MultisetWeight c => Box c k -> (Box c k, Box c k)
 splitBoxChannels BoxLeaf             = (BoxLeaf, BoxLeaf)
 splitBoxChannels (BoxNode _ l k w r) = mergeSplitChannels k w (splitBoxChannels l) (splitBoxChannels r)
+
+||| Universal predicate over all non-zero entries of `Maxel c a b form`.
+public export
+allMaxel : ((a, b) -> c -> Bool) -> Maxel c a b form -> Bool
+allMaxel p (MkMaxel m) = allBox p m
+
+||| Identity `SymForm` maxel supported on the keys of `dom`.
+public export
+idMaxelOn : Ord k => MultisetWeight c => Box c k -> Maxel c k k SymForm
+idMaxelOn dom = diagEmbedMaxel (supportBox dom)
+
+||| Matrix commutator `[A, B] = A * B - B * A`.
+public export
+commutatorMaxel : Ord k => MultisetWeight c =>
+                  Maxel c k k GeneralForm -> Maxel c k k GeneralForm -> Maxel c k k GeneralForm
+commutatorMaxel (MkMaxel a) (MkMaxel b) = MkMaxel (subBox (composeBox a b) (composeBox b a))
+
+||| Matrix anticommutator `{A, B} = A * B + B * A`.
+public export
+anticommuteMaxel : Ord k => MultisetWeight c =>
+                   Maxel c k k GeneralForm -> Maxel c k k GeneralForm -> Maxel c k k GeneralForm
+anticommuteMaxel (MkMaxel a) (MkMaxel b) = MkMaxel (unionBox (composeBox a b) (composeBox b a))
 
