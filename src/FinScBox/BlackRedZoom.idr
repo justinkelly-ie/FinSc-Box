@@ -35,26 +35,26 @@ zoomTime : (shift : PureMultiset) -> PureMultiset -> PureMultiset
 zoomTime shift m = wrapBox shift * m
 
 --------------------------------------------------------------------------------
--- 3. MULTISET-NATIVE `zoomSpace` (VERTICAL NESTING / CONTRACTION VIA ANTI-BOX)
+-- 3. MULTISET-NATIVE `zoomSpace` (VERTICAL NESTING / CONTRACTION VIA `foldBox`)
 --------------------------------------------------------------------------------
 
 public export
-zoomSpaceLoop : (QuantumCarrier c, MultisetWeight d) => Nat -> HereditaryMSet c -> HereditaryMSet d -> HereditaryMSet d
-zoomSpaceLoop Z _ m = m
-zoomSpaceLoop (S fuel) shift m =
-  case viewAsAntiBox shift of
-    EmptyVacuum        => m
-    PopBlackBox _ rest => zoomSpaceLoop fuel rest (wrapBox m)
-    PopRedBox   _ rest => zoomSpaceLoop fuel rest (unwrapBoxLevel m)
+applySpaceSteps : Nat -> (HereditaryMSet d -> HereditaryMSet d) -> HereditaryMSet d -> HereditaryMSet d
+applySpaceSteps Z     _    m = m
+applySpaceSteps (S k) step m = applySpaceSteps k step (step m)
 
 ||| Vertical hereditary space shift driven strictly by a Black/Red multiset `shift`:
 ||| Each `+1` Black quantum in `shift` wraps `m` one structural level deeper (`wrapBox`);
 ||| each `-1` Red quantum unwraps `m` one structural level coarser (`unwrapBoxLevel`).
 public export
-zoomSpace : (QuantumCarrier c, MultisetWeight d) => (shift : HereditaryMSet c) -> HereditaryMSet d -> HereditaryMSet d
-zoomSpace shift@(MkHMSet b) m =
-  let fuel = S (collectSupportStats b).totalMass
-  in zoomSpaceLoop fuel shift m
+zoomSpace : (MultisetWeight c, MultisetWeight d) => (shift : HereditaryMSet c) -> HereditaryMSet d -> HereditaryMSet d
+zoomSpace (MkHMSet b) m0 =
+  foldBox (\_, w, acc =>
+             case compare w zeroWeight of
+               GT => applySpaceSteps (weightMagnitude w) wrapBox acc
+               LT => applySpaceSteps (weightMagnitude w) unwrapBoxLevel acc
+               EQ => acc)
+          m0 b
 
 --------------------------------------------------------------------------------
 -- 4. COMPILE-TIME QTT 0 ALGEBRAIC LAWS ON `zoomTime` & `zoomSpace`

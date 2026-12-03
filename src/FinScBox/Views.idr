@@ -76,10 +76,10 @@ Show c => Show (DualChannelView c) where
 
 public export
 disjointDualSupports : MultisetWeight c => DualChannelView c -> Bool
-disjointDualSupports (MkDualChannels p n) =
-  case hadamardHMSet p n of
-    MkHMSet BoxLeaf => True
-    _               => False
+disjointDualSupports (MkDualChannels (MkHMSet p) (MkHMSet n)) =
+  if boxHeight p <= boxHeight n
+    then allBox (\k, w => isZero w || isZero (lookupBox k n)) p
+    else allBox (\k, w => isZero w || isZero (lookupBox k p)) n
 
 ||| Sterling recognition predicate verifying canonical AVL trees and disjoint `(+/-)` supports.
 public export
@@ -125,39 +125,7 @@ Show StreamWorkReport where
     ", annih=" ++ show w.annihilations ++
     ", L1=" ++ show w.residualL1 ++ ")"
 
-mutual
-  ||| Peels every outer quantum of a `HereditaryMSet c` via `viewAsAntiBox`,
-  ||| recursively charging nested key peels so `zoomSpace (blackShift k)` increases stream work.
-  public export
-  peelQuantaWorkLoop : QuantumCarrier c => Nat -> Nat -> HereditaryMSet c -> Nat
-  peelQuantaWorkLoop _         Z         _ = 0
-  peelQuantaWorkLoop depthFuel (S qFuel) m =
-    case viewAsAntiBox m of
-      EmptyVacuum => 0
-      PopBlackBox term rest =>
-        S (peelNestedWork depthFuel term + peelQuantaWorkLoop depthFuel qFuel rest)
-      PopRedBox term rest =>
-        S (peelNestedWork depthFuel term + peelQuantaWorkLoop depthFuel qFuel rest)
-
-  public export
-  peelNestedWork : QuantumCarrier c => Nat -> HereditaryMSet c -> Nat
-  peelNestedWork Z         _                 = 0
-  peelNestedWork _         (MkHMSet BoxLeaf) = 0
-  peelNestedWork (S dFuel) m@(MkHMSet b)     =
-    peelQuantaWorkLoop dFuel (S (collectSupportStats b).totalMass) m
-
-||| Evaluates streaming quantum-peeling work on any `QuantumCarrier c => HereditaryMSet c`.
-||| Empty vacuum `[]` requires strictly `0` work steps.
-public export
-streamPeelWorkHMSet : QuantumCarrier c => HereditaryMSet c -> StreamWorkReport
-streamPeelWorkHMSet (MkHMSet BoxLeaf) = MkStreamWorkReport 0 0 0
-streamPeelWorkHMSet m@(MkHMSet b) =
-  let resL1 = (collectSupportStats b).totalMass
-      steps = peelNestedWork (hmDepth m) m
-  in MkStreamWorkReport steps 0 resL1
-
-||| Exact `O(tree-size)` structural peel-step counter matching `streamPeelWorkHMSet` without
-||| unary quantum-by-quantum loops.
+||| Exact `O(tree-size)` structural peel-step counter over `HereditaryMSet c`.
 public export
 fastPeelWorkLoop : MultisetWeight c => Nat -> HereditaryMSet c -> Nat
 fastPeelWorkLoop Z _ = 0
@@ -170,10 +138,17 @@ public export
 fastPeelWorkHMSet : MultisetWeight c => HereditaryMSet c -> Nat
 fastPeelWorkHMSet m = fastPeelWorkLoop (hmDepth m) m
 
+||| Evaluates streaming quantum-peeling work on any `MultisetWeight c => HereditaryMSet c` in `O(nodes)`.
+||| Empty vacuum `[]` requires strictly `0` work steps.
+public export
+streamPeelWorkHMSet : MultisetWeight c => HereditaryMSet c -> StreamWorkReport
+streamPeelWorkHMSet (MkHMSet BoxLeaf) = MkStreamWorkReport 0 0 0
+streamPeelWorkHMSet m@(MkHMSet b)     = MkStreamWorkReport (fastPeelWorkHMSet m) 0 (totalL1Box b)
+
 ||| Merges two `HereditaryMSet c` operands via `addHMSet`, recording
 ||| total peeling work steps and annihilated Black/Red pairs (`[+1, -1] = []`).
 public export
-streamMergeWorkHMSet : QuantumCarrier c =>
+streamMergeWorkHMSet : MultisetWeight c =>
                        HereditaryMSet c ->
                        HereditaryMSet c ->
                        (HereditaryMSet c, StreamWorkReport)

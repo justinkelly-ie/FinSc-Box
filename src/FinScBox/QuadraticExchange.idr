@@ -1,6 +1,7 @@
 module FinScBox.QuadraticExchange
 
 import FinScBox.BoxInt
+import FinScBox.Interfaces
 
 %default total
 
@@ -143,13 +144,7 @@ Monoid QuadraticTriple where
 ||| Raises any `QuadraticTriple` to the `y`-th Gaussian power in the `QuadraticTriple` `Monoid`.
 public export
 powQuadraticTriple : Nat -> QuadraticTriple -> QuadraticTriple
-powQuadraticTriple Z           _    = neutral
-powQuadraticTriple (S Z)       base = base
-powQuadraticTriple (S (S rem)) base = go rem base base
-  where
-    go : Nat -> QuadraticTriple -> QuadraticTriple -> QuadraticTriple
-    go Z     step acc = acc <+> step
-    go (S k) step acc = go k step (acc <+> step)
+powQuadraticTriple = powMonoid
 
 ||| Computes the `y`-th composite Pythagorean triple `(A_y, B_y, R_y) = (A_1 + i B_1)^y`
 ||| whose spread is the exact `y`-fold spread polynomial `S_y(s(m)) = Z_y(4 s(m)) / 4`.

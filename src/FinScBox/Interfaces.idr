@@ -464,6 +464,33 @@ isOddSigned ZeroZ    = False
 isOddSigned (PosZ k) = isEvenNat k
 isOddSigned (NegZ k) = isEvenNat k
 
+||| Division by `2` via structural recursion.
+public export
+half : Nat -> Nat
+half Z         = Z
+half (S Z)     = Z
+half (S (S k)) = S (half k)
+
+||| Total O(log n) repeated-squaring power over an associative binary operation with identity `one`.
+public export
+powWith : (one : a) -> (mul : a -> a -> a) -> a -> Nat -> a
+powWith one _   _ Z       = one
+powWith one mul x n@(S k) = go k x n
+  where
+    go : Nat -> a -> Nat -> a
+    go _        _    Z     = one
+    go _        base (S Z) = base
+    go Z        base _     = base
+    go (S fuel) base expN  =
+      let sqB  = mul base base
+          rest = go fuel sqB (half expN)
+      in if isEvenNat expN then rest else mul base rest
+
+||| Total O(log n) repeated-squaring power in any `Monoid`.
+public export
+powMonoid : Monoid a => Nat -> a -> a
+powMonoid n x = powWith neutral (<+>) x n
+
 -----------------------------------------------------------------------
 -- 4. FIXED-DIMENSION SIGNED SPACE (`Space : Nat -> Type`)
 -----------------------------------------------------------------------

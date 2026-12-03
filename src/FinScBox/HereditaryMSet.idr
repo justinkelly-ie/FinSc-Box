@@ -26,6 +26,11 @@ public export
 emptyHMSet : HereditaryMSet c
 emptyHMSet = MkHMSet BoxLeaf
 
+public export
+isEmptyHMSet : HereditaryMSet c -> Bool
+isEmptyHMSet (MkHMSet BoxLeaf) = True
+isEmptyHMSet _                 = False
+
 ||| Constructs a zero-pruned singleton `HereditaryMSet c` (`{ k : w }`, or `[]` when `isZero w`).
 public export
 singletonHMSet : MultisetWeight c => HereditaryMSet c -> c -> HereditaryMSet c
@@ -59,95 +64,66 @@ mutual
 -- ensuring signed total order across Laurent keys (`... < -2 < -1 < 0 < +1 < +2 < ...`).
 mutual
   public export
-  compareHMSetFuel : MultisetWeight c => Nat -> HereditaryMSet c -> HereditaryMSet c -> Ordering
-  compareHMSetFuel depthFuel (MkHMSet b1) (MkHMSet b2) =
-    compareZipperHM depthFuel (S (boxNodeCount b1 + boxNodeCount b2)) (pushLeftBox b1 []) (pushLeftBox b2 [])
+  compareHMSetGo : MultisetWeight c => Maybe Nat -> Nat -> HereditaryMSet c -> HereditaryMSet c -> Maybe Ordering
+  compareHMSetGo _ _ (MkHMSet BoxLeaf) (MkHMSet BoxLeaf) = Just EQ
+  compareHMSetGo _ _ (MkHMSet (BoxNode _ BoxLeaf (MkHMSet BoxLeaf) w1 BoxLeaf))
+                     (MkHMSet (BoxNode _ BoxLeaf (MkHMSet BoxLeaf) w2 BoxLeaf)) = Just (compare w1 w2)
+  compareHMSetGo probeCap depthFuel (MkHMSet b1) (MkHMSet b2) =
+    let stepFuel = case probeCap of
+                     Just cap => cap
+                     Nothing  => S (boxNodeCount b1 + boxNodeCount b2)
+    in compareZipperHMGo probeCap depthFuel stepFuel (pushLeftBox b1 BZNil) (pushLeftBox b2 BZNil)
 
   public export
-  compareZipperHM : MultisetWeight c =>
-                    Nat ->
-                    Nat ->
-                    BoxZipper c (HereditaryMSet c) ->
-                    BoxZipper c (HereditaryMSet c) ->
-                    Ordering
-  compareZipperHM _ _ [] []             = EQ
-  compareZipperHM _ Z _ _               = EQ
-  compareZipperHM depthFuel (S stepRem) [] ((_, w2, r2) :: ys) =
+  compareZipperHMGo : MultisetWeight c =>
+                      Maybe Nat ->
+                      Nat ->
+                      Nat ->
+                      BoxZipper c (HereditaryMSet c) ->
+                      BoxZipper c (HereditaryMSet c) ->
+                      Maybe Ordering
+  compareZipperHMGo _ _ _ BZNil BZNil = Just EQ
+  compareZipperHMGo probeCap _ Z _ _ =
+    case probeCap of
+      Just _  => Nothing
+      Nothing => Just EQ
+  compareZipperHMGo probeCap depthFuel (S stepRem) BZNil (BZCons _ w2 r2 ys) =
     case compare zeroWeight w2 of
-      EQ  => compareZipperHM depthFuel stepRem [] (pushLeftBox r2 ys)
-      ord => ord
-  compareZipperHM depthFuel (S stepRem) ((_, w1, r1) :: xs) [] =
-    case compare w1 zeroWeight of
-      EQ  => compareZipperHM depthFuel stepRem (pushLeftBox r1 xs) []
-      ord => ord
-  compareZipperHM Z (S stepRem) ((_, w1, r1) :: xs) ((_, w2, r2) :: ys) =
-    case compare w1 w2 of
-      EQ  => compareZipperHM Z stepRem (pushLeftBox r1 xs) (pushLeftBox r2 ys)
-      ord => ord
-  compareZipperHM (S rem) (S stepRem) ((k1, w1, r1) :: xs) ((k2, w2, r2) :: ys) =
-    case compareHMSetFuel rem k1 k2 of
-      LT => case compare w1 zeroWeight of
-              EQ  => compareZipperHM (S rem) stepRem (pushLeftBox r1 xs) ((k2, w2, r2) :: ys)
-              ord => ord
-      GT => case compare zeroWeight w2 of
-              EQ  => compareZipperHM (S rem) stepRem ((k1, w1, r1) :: xs) (pushLeftBox r2 ys)
-              ord => ord
-      EQ => case compare w1 w2 of
-              EQ  => compareZipperHM (S rem) stepRem (pushLeftBox r1 xs) (pushLeftBox r2 ys)
-              ord => ord
-
-mutual
-  public export
-  compareHMSetTry : MultisetWeight c => Nat -> Nat -> HereditaryMSet c -> HereditaryMSet c -> Maybe Ordering
-  compareHMSetTry _ _ (MkHMSet BoxLeaf) (MkHMSet BoxLeaf) = Just EQ
-  compareHMSetTry _ _ (MkHMSet (BoxNode _ BoxLeaf (MkHMSet BoxLeaf) w1 BoxLeaf))
-                      (MkHMSet (BoxNode _ BoxLeaf (MkHMSet BoxLeaf) w2 BoxLeaf)) = Just (compare w1 w2)
-  compareHMSetTry depthFuel stepFuel (MkHMSet b1) (MkHMSet b2) =
-    compareZipperHMTry depthFuel stepFuel (pushLeftBox b1 []) (pushLeftBox b2 [])
-
-  public export
-  compareZipperHMTry : MultisetWeight c =>
-                       Nat ->
-                       Nat ->
-                       BoxZipper c (HereditaryMSet c) ->
-                       BoxZipper c (HereditaryMSet c) ->
-                       Maybe Ordering
-  compareZipperHMTry _ _ [] [] = Just EQ
-  compareZipperHMTry _ Z _  _  = Nothing
-  compareZipperHMTry depthFuel (S stepRem) [] ((_, w2, r2) :: ys) =
-    case compare zeroWeight w2 of
-      EQ  => compareZipperHMTry depthFuel stepRem [] (pushLeftBox r2 ys)
+      EQ  => compareZipperHMGo probeCap depthFuel stepRem BZNil (pushLeftBox r2 ys)
       ord => Just ord
-  compareZipperHMTry depthFuel (S stepRem) ((_, w1, r1) :: xs) [] =
+  compareZipperHMGo probeCap depthFuel (S stepRem) (BZCons _ w1 r1 xs) BZNil =
     case compare w1 zeroWeight of
-      EQ  => compareZipperHMTry depthFuel stepRem (pushLeftBox r1 xs) []
+      EQ  => compareZipperHMGo probeCap depthFuel stepRem (pushLeftBox r1 xs) BZNil
       ord => Just ord
-  compareZipperHMTry Z _ _ _ = Nothing
-  compareZipperHMTry (S rem) (S stepRem) ((k1, w1, r1) :: xs) ((k2, w2, r2) :: ys) =
-    case compareHMSetTry rem 16 k1 k2 of
+  compareZipperHMGo probeCap Z (S stepRem) (BZCons _ w1 r1 xs) (BZCons _ w2 r2 ys) =
+    case probeCap of
+      Just _  => Nothing
+      Nothing =>
+        case compare w1 w2 of
+          EQ  => compareZipperHMGo Nothing Z stepRem (pushLeftBox r1 xs) (pushLeftBox r2 ys)
+          ord => Just ord
+  compareZipperHMGo probeCap (S rem) (S stepRem) (BZCons k1 w1 r1 xs) (BZCons k2 w2 r2 ys) =
+    case compareHMSetGo probeCap rem k1 k2 of
       Nothing => Nothing
       Just LT =>
         case compare w1 zeroWeight of
-          EQ  => compareZipperHMTry (S rem) stepRem (pushLeftBox r1 xs) ((k2, w2, r2) :: ys)
+          EQ  => compareZipperHMGo probeCap (S rem) stepRem (pushLeftBox r1 xs) (BZCons k2 w2 r2 ys)
           ord => Just ord
       Just GT =>
         case compare zeroWeight w2 of
-          EQ  => compareZipperHMTry (S rem) stepRem ((k1, w1, r1) :: xs) (pushLeftBox r2 ys)
+          EQ  => compareZipperHMGo probeCap (S rem) stepRem (BZCons k1 w1 r1 xs) (pushLeftBox r2 ys)
           ord => Just ord
       Just EQ =>
         case compare w1 w2 of
-          EQ  => compareZipperHMTry (S rem) stepRem (pushLeftBox r1 xs) (pushLeftBox r2 ys)
+          EQ  => compareZipperHMGo probeCap (S rem) stepRem (pushLeftBox r1 xs) (pushLeftBox r2 ys)
           ord => Just ord
 
 public export
 compareHMSet : MultisetWeight c => HereditaryMSet c -> HereditaryMSet c -> Ordering
-compareHMSet (MkHMSet BoxLeaf) (MkHMSet BoxLeaf) = EQ
-compareHMSet (MkHMSet (BoxNode _ BoxLeaf (MkHMSet BoxLeaf) w1 BoxLeaf))
-             (MkHMSet (BoxNode _ BoxLeaf (MkHMSet BoxLeaf) w2 BoxLeaf)) = compare w1 w2
 compareHMSet m1 m2 =
-  case compareHMSetTry 4 16 m1 m2 of
+  case compareHMSetGo (Just 16) 4 m1 m2 of
     Just ord => ord
-    Nothing  => compareHMSetFuel (min (hmDepth m1) (hmDepth m2)) m1 m2
+    Nothing  => fromMaybe EQ (compareHMSetGo Nothing (max (hmDepth m1) (hmDepth m2)) m1 m2)
 
 mutual
   ||| Zero-allocation structural fast path when two `HereditaryMSet c` trees share identical AVL shape.
@@ -461,7 +437,7 @@ gohPsiMaxelUpTo n = go n 1 emptyMaxel
     go Z       _ acc = acc
     go (S rem) k acc =
       let MkHMSet bPsi = stripDivs k 1 k (spreadZHMSet k) acc
-          acc1         = foldBox (\monKey, coeff, m => setMaxelEdge monKey k coeff m) acc bPsi
+          acc1         = acc <+> MkMaxel (tensorBox bPsi (singletonBox k 1))
       in go rem (S k) acc1
 
 ||| Computes the `n`-th irreducible Cigler-Herbig spread polynomial factor `Psi_n(x)` for any `n >= 1`
@@ -473,8 +449,7 @@ gohPsiFactor n = lookupGohPsi n (gohPsiMaxelUpTo n)
 
 public export
 powNatNum : Num a => a -> Nat -> a
-powNatNum _ Z     = fromInteger 1
-powNatNum x (S k) = x * powNatNum x k
+powNatNum = powWith (fromInteger 1) (*)
 
 ||| Polymorphic `PureMultiset` polynomial evaluator:
 ||| - When `a = BoxInt`, evaluates `P(x0)`.
@@ -567,15 +542,7 @@ prfElementaryPolarityTwo = Refl
 ||| Helper to calculate `2^n` for `Nat` buffer depth from `elementaryPolarityCount`.
 public export
 fastNatPower2 : Nat -> Nat
-fastNatPower2 Z     = S Z
-fastNatPower2 (S k) = elementaryPolarityCount * fastNatPower2 k
-
-||| Division by `2` via structural recursion.
-public export
-half : Nat -> Nat
-half Z         = Z
-half (S Z)     = Z
-half (S (S k)) = S (half k)
+fastNatPower2 = powWith 1 (*) elementaryPolarityCount
 
 ||| Monomorphic maximum on inductive Peano `Nat` for horizon bounds.
 public export
@@ -642,14 +609,9 @@ Show SupportStats where
 ||| bounded cleanly by remaining hereditary nesting depth `fuel`.
 public export
 maxWeightInBox : MultisetWeight c => Nat -> Box c (HereditaryMSet c) -> Nat
-maxWeightInBox Z _ = 0
-maxWeightInBox (S rem) box = goBox box
-  where
-    goBox : Box c (HereditaryMSet c) -> Nat
-    goBox BoxLeaf = 0
-    goBox (BoxNode _ l (MkHMSet sub) w r) =
-      let here = boundMax (weightMagnitude w) (maxWeightInBox rem sub)
-      in boundMax (goBox l) (boundMax here (goBox r))
+maxWeightInBox Z       _   = 0
+maxWeightInBox (S rem) box =
+  foldBox (\(MkHMSet sub), w, acc => boundMax acc (boundMax (weightMagnitude w) (maxWeightInBox rem sub))) 0 box
 
 ||| Polymorphic single-pass AVL fold updating `nnz`, `totalMass`, and `maxDeg` across
 ||| any `MultisetWeight c` carrier (`BoxInt`, `SignedBit`, or `MultisetBit`).
@@ -784,6 +746,24 @@ paceStreamStep budget load bal =
       in if nextB <= budget
            then (StreamYield (), if nextB < 0 then 0 else nextB)
            else (StreamSkip, bal - budget)
+
+||| Evaluates `subTicks` consecutive Bresenham pacing steps, returning `(yields, skips, finalBalance)`.
+||| Short-circuits in O(1) when `subTicks == 0`, `budget <= 0`, or (`load <= 0` and `bal <= 0`).
+public export
+paceStreamSteps : (subTicks : Nat) -> (budget, load, bal : BoxInt) -> (Nat, Nat, BoxInt)
+paceStreamSteps Z     _      _    bal = (0, 0, bal)
+paceStreamSteps ticks budget load bal =
+  if budget <= 0 || (load <= 0 && bal <= 0)
+    then (ticks, 0, 0)
+    else go ticks bal 0 0
+  where
+    go : Nat -> BoxInt -> Nat -> Nat -> (Nat, Nat, BoxInt)
+    go Z       curB yAcc sAcc = (yAcc, sAcc, curB)
+    go (S rem) curB yAcc sAcc =
+      case paceStreamStep budget load curB of
+        (StreamYield _, nxtB) => go rem nxtB (S yAcc) sAcc
+        (StreamSkip,    nxtB) => go rem nxtB yAcc (S sAcc)
+        (StreamDone,    nxtB) => go rem nxtB yAcc sAcc
 
 ------------------------------------------------------------------------
 -- 9. BOUND EXHAUSTION & TIME-HORIZON FREEZE-OUT
