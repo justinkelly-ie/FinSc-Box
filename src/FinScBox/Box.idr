@@ -516,11 +516,13 @@ public export
 subBox : Ord k => MultisetWeight c => Box c k -> Box c k -> Box c k
 subBox = mergeBox True
 
-||| Pointwise scalar multiplication by `s : c`, annihilating immediately when `isZero s` (no `Ord k` needed).
+||| Pointwise scalar multiplication by `s : c`, annihilating on `isZero s` and fast-pathing `oneWeight`.
 public export
 scaleBox : MultisetWeight c => c -> Box c k -> Box c k
 scaleBox s t =
-  if isZero s then BoxLeaf else mapBoxWeight (mulWeight s) t
+  if isZero s then BoxLeaf
+  else if s == oneWeight then t
+  else mapBoxWeight (mulWeight s) t
 
 ||| Total signed weight (`sum_k w_k`) across all active coordinates.
 public export
@@ -1047,6 +1049,11 @@ public export
 diagEmbedMaxel : MultisetWeight c => Box c k -> Maxel c k k SymForm
 diagEmbedMaxel b = MkMaxel (diagEmbedBox b)
 
+||| Identity `SymForm` maxel supported on the non-zero keys of `dom` in O(N).
+public export
+idMaxelOn : {0 d : Type} -> MultisetWeight d => MultisetWeight c => Box d k -> Maxel c k k SymForm
+idMaxelOn = diagEmbedMaxel . supportBox
+
 public export
 expandHalfBox : Ord k => MultisetWeight c => Bool -> (c -> c) -> Box c (k, k) -> Box c (k, k)
 expandHalfBox allowDiag oppFn =
@@ -1072,6 +1079,11 @@ kroneckerMaxel :
   Maxel c (a1, a2) (b1, b2) GeneralForm
 kroneckerMaxel (MkMaxel m1) (MkMaxel m2) =
   MkMaxel (pairBoxWith (\(i1, j1), (i2, j2) => ((i1, i2), (j1, j2))) m1 m2)
+
+||| Extracts the upper triangle (`x <= y`) of a square `GeneralForm` `Maxel` as canonical `SymForm` in O(N).
+public export
+toSymMaxel : Ord k => Maxel c k k GeneralForm -> Maxel c k k SymForm
+toSymMaxel (MkMaxel m) = MkMaxel (filterBox (\(x, y) => x <= y) m)
 
 ||| Extracts the strict upper triangle (`x < y`) of a square `GeneralForm` `Maxel` as canonical `AntisymForm` in O(N) with zero key comparisons.
 public export

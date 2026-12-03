@@ -38,11 +38,6 @@ zoomTime shift m = wrapBox shift * m
 -- 3. MULTISET-NATIVE `zoomSpace` (VERTICAL NESTING / CONTRACTION VIA `foldBox`)
 --------------------------------------------------------------------------------
 
-public export
-applySpaceSteps : Nat -> (HereditaryMSet d -> HereditaryMSet d) -> HereditaryMSet d -> HereditaryMSet d
-applySpaceSteps Z     _    m = m
-applySpaceSteps (S k) step m = applySpaceSteps k step (step m)
-
 ||| Vertical hereditary space shift driven strictly by a Black/Red multiset `shift`:
 ||| Each `+1` Black quantum in `shift` wraps `m` one structural level deeper (`wrapBox`);
 ||| each `-1` Red quantum unwraps `m` one structural level coarser (`unwrapBoxLevel`).
@@ -51,8 +46,8 @@ zoomSpace : (MultisetWeight c, MultisetWeight d) => (shift : HereditaryMSet c) -
 zoomSpace (MkHMSet b) m0 =
   foldBox (\_, w, acc =>
              case compare w zeroWeight of
-               GT => applySpaceSteps (weightMagnitude w) wrapBox acc
-               LT => applySpaceSteps (weightMagnitude w) unwrapBoxLevel acc
+               GT => iterateN (weightMagnitude w) wrapBox acc
+               LT => iterateN (weightMagnitude w) unwrapBoxLevel acc
                EQ => acc)
           m0 b
 

@@ -486,6 +486,12 @@ powWith one mul x n@(S k) = go k x n
           rest = go fuel sqB (half expN)
       in if isEvenNat expN then rest else mul base rest
 
+||| Total tail-recursive `n`-fold state iteration without intermediate closures.
+public export
+iterateN : Nat -> (a -> a) -> a -> a
+iterateN Z     _    x = x
+iterateN (S k) step x = iterateN k step (step x)
+
 ||| Total O(log n) repeated-squaring power in any `Monoid`.
 public export
 powMonoid : Monoid a => Nat -> a -> a
