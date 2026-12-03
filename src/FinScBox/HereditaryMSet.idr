@@ -31,6 +31,16 @@ isEmptyHMSet : HereditaryMSet c -> Bool
 isEmptyHMSet (MkHMSet BoxLeaf) = True
 isEmptyHMSet _                 = False
 
+||| O(1) extractor for a single-entry canonical `HereditaryMSet c`.
+public export
+extractHMSetSingleton : HereditaryMSet c -> Maybe (HereditaryMSet c, c)
+extractHMSetSingleton (MkHMSet b) = extractBoxSingleton b
+
+||| O(1) in-order extractor for a 2-entry canonical `HereditaryMSet c`.
+public export
+extractHMSetPair : HereditaryMSet c -> Maybe ((HereditaryMSet c, c), (HereditaryMSet c, c))
+extractHMSetPair (MkHMSet b) = extractBoxPair b
+
 ||| Constructs a zero-pruned singleton `HereditaryMSet c` (`{ k : w }`, or `[]` when `isZero w`).
 public export
 singletonHMSet : MultisetWeight c => HereditaryMSet c -> c -> HereditaryMSet c
@@ -210,11 +220,16 @@ public export
 sumHMSet : MultisetWeight c => HereditaryMSet c -> c
 sumHMSet (MkHMSet b) = totalMassBox b
 
+||| Multiset linear combination (`flattenHMSetBoxWith`): sums `scaleHMSet w (proj k)` over all `(k, w)` in `b`.
+public export
+flattenHMSetBoxWith : MultisetWeight c => (k -> HereditaryMSet c) -> Box c k -> HereditaryMSet c
+flattenHMSetBoxWith proj =
+  foldBox (\k, w, acc => addHMSet acc (scaleHMSet w (proj k))) emptyHMSet
+
 ||| Multiset linear combination (`flattenHMSetBox`): sums `scaleHMSet w k` over all `(k, w)` in `b`.
 public export
 flattenHMSetBox : MultisetWeight c => Box c (HereditaryMSet c) -> HereditaryMSet c
-flattenHMSetBox =
-  foldBox (\k, w, acc => addHMSet acc (scaleHMSet w k)) emptyHMSet
+flattenHMSetBox = flattenHMSetBoxWith id
 
 ||| Wraps a `HereditaryMSet c` one hereditary bracket deeper: `M -> { M : oneWeight }`.
 public export
