@@ -308,6 +308,13 @@ public export
 mulHMSet : MultisetWeight c => HereditaryMSet c -> HereditaryMSet c -> HereditaryMSet c
 mulHMSet = hyperOp 1
 
+||| Wildberger Caret Exponentiation (`^`):
+||| Bilinearly combines elements via Level-2 `hyperOp` (`mulHMSet` on keys),
+||| weighted by `mulWeight w1 w2`.
+public export
+caretHMSet : MultisetWeight c => HereditaryMSet c -> HereditaryMSet c -> HereditaryMSet c
+caretHMSet = hyperOp 2
+
 ||| Kuratowski Cartesian Outer Product (`><`):
 ||| Forms pure multiset pairs `{{k1}, {k1, k2}} = [[k1], [k1, k2]]` internally,
 ||| weighted by `mulWeight w1 w2`.
