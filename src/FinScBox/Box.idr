@@ -1426,3 +1426,17 @@ anticommuteMaxel : Ord k => MultisetWeight c =>
                    Maxel c k k GeneralForm -> Maxel c k k GeneralForm -> Maxel c k k GeneralForm
 anticommuteMaxel (MkMaxel a) (MkMaxel b) = MkMaxel (unionBox (composeBox a b) (composeBox b a))
 
+||| Partitions any `Maxel c k k form` into disjoint diagonal (`M_diag`) and off-diagonal (`M_off`) sectors.
+public export
+partitionDiagOffMaxel : Eq k => Maxel c k k form -> (Maxel c k k form, Maxel c k k form)
+partitionDiagOffMaxel m = (filterMaxel (==) m, offDiagMaxel m)
+
+||| Ordered `composeMaxel` fold along a path `u -> vs -> vEnd`.
+public export
+composePathMaxel : Ord a => MultisetWeight c =>
+                   (k -> k -> Maxel c a a GeneralForm) ->
+                   k -> List k -> k -> Maxel c a a GeneralForm
+composePathMaxel linkAt u []        vEnd = linkAt u vEnd
+composePathMaxel linkAt u (v :: vs) vEnd =
+  composeMaxel (linkAt u v) (composePathMaxel linkAt v vs vEnd)
+

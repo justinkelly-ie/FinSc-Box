@@ -315,6 +315,23 @@ public export
 caretHMSet : MultisetWeight c => HereditaryMSet c -> HereditaryMSet c -> HereditaryMSet c
 caretHMSet = hyperOp 2
 
+||| Self-Caret pairing `m ^ m` via Level-2 `hyperOp` (`caretHMSet`).
+public export
+selfCaretHMSet : MultisetWeight c => HereditaryMSet c -> HereditaryMSet c
+selfCaretHMSet m = caretHMSet m m
+
+||| Scales every monomial exponent `x^k -> x^(d * k)` in a `PureMultiset` polynomial via `caretHMSet`.
+public export
+scaleExponentsHMSet : Nat -> PureMultiset -> PureMultiset
+scaleExponentsHMSet d p = caretHMSet p (wrapBox (scalarKeyHMSet (cast d)))
+
+||| Partitions a `PureMultiset` into null (`[]`, lightlike) vs. non-null (interior) support.
+public export
+partitionNullInteriorHMSet : PureMultiset -> (PureMultiset, PureMultiset)
+partitionNullInteriorHMSet (MkHMSet b) =
+  let (nullB, intB) = partitionBox (\k => k == emptyHMSet) b
+  in (MkHMSet nullB, MkHMSet intB)
+
 ||| Kuratowski Cartesian Outer Product (`><`):
 ||| Forms pure multiset pairs `{{k1}, {k1, k2}} = [[k1], [k1, k2]]` internally,
 ||| weighted by `mulWeight w1 w2`.
