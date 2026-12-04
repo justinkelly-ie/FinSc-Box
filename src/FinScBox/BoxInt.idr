@@ -90,9 +90,7 @@ rdivPosBox (MkBoxInt v) (MkBoxInt den) =
   if den <= 0
     then MkBoxInt 0
     else let half = divIntegerPos (den - 1) 2
-         in if v >= 0
-              then MkBoxInt (divIntegerPos (v + half) den)
-              else MkBoxInt (-(divIntegerPos ((-v) + half) den))
+         in tdivPosBox (MkBoxInt (if v >= 0 then v + half else v - half)) (MkBoxInt den)
 
 ||| Symmetric truncating division by 2 directly on signed `BoxInt` (`assert_total`-free).
 public export
@@ -105,14 +103,6 @@ isOddBox : BoxInt -> Bool
 isOddBox (MkBoxInt v) =
   let a = if v < 0 then -v else v
   in snd (divModIntegerPos a 2) == 1
-
-%inline public export
-addBox : BoxInt -> BoxInt -> BoxInt
-addBox (MkBoxInt a) (MkBoxInt b) = MkBoxInt (a + b)
-
-%inline public export
-subBox : BoxInt -> BoxInt -> BoxInt
-subBox (MkBoxInt a) (MkBoxInt b) = MkBoxInt (a - b)
 
 %inline public export
 mulBox : BoxInt -> BoxInt -> BoxInt
@@ -146,14 +136,9 @@ Integral BoxInt where
   div = divBox
   mod = modBox
 
-||| Absolute value of a `BoxInt` as a `BoxInt`.
-%inline public export
-absBox : BoxInt -> BoxInt
-absBox (MkBoxInt v) = MkBoxInt (if v < 0 then -v else v)
-
 public export
 Abs BoxInt where
-  abs = absBox
+  abs (MkBoxInt v) = MkBoxInt (if v < 0 then -v else v)
 
 public export
 Cast Nat BoxInt where

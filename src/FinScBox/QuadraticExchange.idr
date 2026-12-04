@@ -136,8 +136,7 @@ powQuadraticTriple = powMonoid
 ||| whose spread is the exact `y`-fold spread polynomial `S_y(s(m)) = Z_y(4 s(m)) / 4`.
 public export
 pythPowerTriple : (y : Nat) -> (m : BoxInt) -> QuadraticTriple
-pythPowerTriple Z       _ = neutral
-pythPowerTriple y@(S _) m = powQuadraticTriple y (pythGeneratorTriple m)
+pythPowerTriple y m = powQuadraticTriple y (pythGeneratorTriple m)
 
 ||| Applies a local 2-body integer quadratic exchange specified by `MkQuadraticTriple aCoef bCoef rDen` (`a^2 + b^2 = r^2`)
 ||| to `(pA, pB, u)`, preserving `pA + pB` identically and monotonically bounding `2*(pA^2 + pB^2) + u^2`.

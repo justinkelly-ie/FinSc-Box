@@ -76,10 +76,7 @@ Show c => Show (DualChannelView c) where
 
 public export
 disjointDualSupports : MultisetWeight c => DualChannelView c -> Bool
-disjointDualSupports (MkDualChannels (MkHMSet p) (MkHMSet n)) =
-  if boxHeight p <= boxHeight n
-    then allBox (\k, w => isZero w || isZero (lookupBox k n)) p
-    else allBox (\k, w => isZero w || isZero (lookupBox k p)) n
+disjointDualSupports (MkDualChannels (MkHMSet p) (MkHMSet n)) = disjointBox p n
 
 ||| Sterling recognition predicate verifying canonical AVL trees and disjoint `(+/-)` supports.
 public export

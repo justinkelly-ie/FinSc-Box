@@ -97,7 +97,7 @@ public export
 ZeroGroup BoxInt where
   zeroWeight     = MkBoxInt 0
   isZero         = boxIsZero
-  addWeight      = addBox
+  addWeight      = (+)
   negWeight      = negBox
   hadamardWeight = mulBox
 

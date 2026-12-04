@@ -209,6 +209,18 @@ public export
 subHMSet : MultisetWeight c => HereditaryMSet c -> HereditaryMSet c -> HereditaryMSet c
 subHMSet (MkHMSet b1) (MkHMSet b2) = MkHMSet (subBox b1 b2)
 
+||| Filters top-level elements of a `HereditaryMSet c` by key predicate.
+public export
+filterHMSet : (HereditaryMSet c -> Bool) -> HereditaryMSet c -> HereditaryMSet c
+filterHMSet p (MkHMSet b) = MkHMSet (filterBox p b)
+
+||| Single-pass O(N) partition of `HereditaryMSet c` into `(matching, nonMatching)`.
+public export
+partitionHMSet : (HereditaryMSet c -> Bool) -> HereditaryMSet c -> (HereditaryMSet c, HereditaryMSet c)
+partitionHMSet p (MkHMSet b) =
+  let (yesB, noB) = partitionBox p b
+  in (MkHMSet yesB, MkHMSet noB)
+
 ||| Scalar scaling (`scaleM`): scales all top-level multiplicities by `s : c`.
 public export
 scaleHMSet : MultisetWeight c => c -> HereditaryMSet c -> HereditaryMSet c
@@ -244,6 +256,11 @@ flattenHMSetBox = flattenHMSetBoxWith id
 public export
 wrapBox : MultisetWeight c => HereditaryMSet c -> HereditaryMSet c
 wrapBox m = singletonHMSet m oneWeight
+
+||| Constructs the balanced zero-sum dipole `wrapBox a - wrapBox b` (`[]` when `a == b`).
+public export
+balancedDipoleHMSet : MultisetWeight c => HereditaryMSet c -> HereditaryMSet c -> HereditaryMSet c
+balancedDipoleHMSet a b = subHMSet (wrapBox a) (wrapBox b)
 
 ||| Contracts one hereditary bracket level: `{ k_i : w_i } -> \sum w_i * k_i`.
 ||| Exact left-inverse of `wrapBox`: `unwrapBoxLevel (wrapBox m) == m` for all `m`.
@@ -334,9 +351,7 @@ scaleExponentsHMSet d = scaleChildrenHMSet (cast d)
 ||| Partitions a `PureMultiset` into null (`[]`, lightlike) vs. non-null (interior) support.
 public export
 partitionNullInteriorHMSet : PureMultiset -> (PureMultiset, PureMultiset)
-partitionNullInteriorHMSet (MkHMSet b) =
-  let (nullB, intB) = partitionBox (\k => k == emptyHMSet) b
-  in (MkHMSet nullB, MkHMSet intB)
+partitionNullInteriorHMSet = partitionHMSet (== emptyHMSet)
 
 ||| Bilinear Caret pairing (`a ^ b`) partitioned into diagonal null (`[]`, `M_diag`) vs. off-null interior (`M_off`) support.
 public export

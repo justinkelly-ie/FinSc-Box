@@ -237,6 +237,21 @@ public export
 fromListBox : Ord k => ZeroGroup v => List (k, v) -> Box v k
 fromListBox = foldl (\acc, (k, w) => addAtKeyBox k w acc) BoxLeaf
 
+||| Ordered list `[FZ, ..., last]` of all `Fin n` coordinates.
+public export
+finKeys : (n : Nat) -> List (Fin n)
+finKeys Z     = []
+finKeys (S k) = FZ :: map FS (finKeys k)
+
+||| Constructs a canonical `Box v (Fin n)` by indexing list elements across `0 .. n - 1`.
+public export
+fromSeqBox : {n : Nat} -> ZeroGroup v => List v -> Box v (Fin n)
+fromSeqBox {n} = go n id BoxLeaf
+  where
+    go : (m : Nat) -> (Fin m -> Fin n) -> Box v (Fin n) -> List v -> Box v (Fin n)
+    go (S k) inj acc (x :: xs) = go k (\i => inj (FS i)) (setBox (inj FZ) x acc) xs
+    go _     _   acc _         = acc
+
 ||| Constructs a canonical `Box v (Fin n)` by tabulating `f : Fin n -> v`.
 public export
 tabulateFinBox : {n : Nat} -> ZeroGroup v => (Fin n -> v) -> Box v (Fin n)
@@ -511,6 +526,14 @@ scaleBox s t =
 public export
 totalMassBox : ZeroGroup v => Box v k -> v
 totalMassBox = foldBox (\_, w, acc => addWeight acc w) zeroWeight
+
+||| Checks whether two `Box` structures share zero active coordinates in O(min(|a|, |b|) log max(|a|, |b|)).
+public export
+disjointBox : Ord k => ZeroGroup v => ZeroGroup u => Box v k -> Box u k -> Bool
+disjointBox a b =
+  if boxHeight a <= boxHeight b
+    then allBox (\k, w => isZero w || isZero (lookupBox k b)) a
+    else allBox (\k, w => isZero w || isZero (lookupBox k a)) b
 
 ||| Filters entries of `Box c k` by a key predicate in O(N) with zero key comparisons.
 public export
@@ -1023,6 +1046,16 @@ shiftConvolveNested m stencil =
              else unionBox acc (shiftKeysBox d (mapPruneBox (shiftScaledBox d w) m)))
           BoxLeaf stencil
 
+||| Filters a nested `Box (Box v b) a` by `(rowKey, colKey)` predicate in O(N).
+public export
+filterNestedBox : Ord b => ZeroGroup v => (a -> b -> Bool) -> Box (Box v b) a -> Box (Box v b) a
+filterNestedBox pred = mapPruneWithKeyBox (\r, row => filterBox (pred r) row)
+
+||| Applies `f` pointwise to every inner leaf of a nested `Box (Box v b) a` with zero pruning.
+public export
+mapPruneNestedBox : Ord b => ZeroGroup v => (v -> v) -> Box (Box v b) a -> Box (Box v b) a
+mapPruneNestedBox f = mapPruneBox (mapPruneBox f)
+
 ||| Applies `mulDivPruneBox` pointwise to every inner row of a nested `Box (Box BoxInt b) a`.
 public export
 mulDivPruneNested : Ord b => (num, den, minCut : BoxInt) -> Box (Box BoxInt b) a -> Box (Box BoxInt b) a
@@ -1038,35 +1071,86 @@ public export
 pruneMinNested : Ord b => BoxInt -> Box (Box BoxInt b) a -> Box (Box BoxInt b) a
 pruneMinNested = mulDivPruneNested 1 1
 
+mutual
+  public export
+  detRowsCols : Ord k => ZeroGroup v => Num v => Neg v =>
+                List k -> List k -> Box (Box v k) k -> v
+  detRowsCols []        _    _   = fromInteger 1
+  detRowsCols (r :: rs) cols mat =
+    case lookupBox r mat of
+      BoxLeaf => fromInteger 0
+      rowR    => detExpand False [] cols rs rowR mat
+
+  public export
+  detExpand : Ord k => ZeroGroup v => Num v => Neg v =>
+              Bool -> List k -> List k -> List k -> Box v k -> Box (Box v k) k -> v
+  detExpand _   _   []        _  _    _   = fromInteger 0
+  detExpand neg pre (c :: cs) rs rowR mat =
+    let rest = detExpand (not neg) (c :: pre) cs rs rowR mat
+        w    = lookupBox c rowR
+    in if isZero w
+         then rest
+         else let sub  = detRowsCols rs (reverseOnto cs pre) mat
+                  term = w * sub
+              in if neg then rest - term else term + rest
+
+||| Determinant of a finite square matrix nested `Box (Box v k) k` over keys `keys : List k`
+||| (zero-skipping Laplace expansion across arbitrary ring payloads `v`).
+public export
+detOn : Ord k => ZeroGroup v => Num v => Neg v => List k -> Box (Box v k) k -> v
+detOn keys = detRowsCols keys keys
+
+||| Determinant of an `n x n` nested `Box (Box v (Fin n)) (Fin n)`.
+public export
+det : {n : Nat} -> ZeroGroup v => Num v => Neg v => Box (Box v (Fin n)) (Fin n) -> v
+det {n} = detOn (finKeys n)
+
+||| Sets edge `(u, v) := w` and mirrored `(v, u) := mirror w` (diagonal `(u, u)` set once).
+public export
+setMirroredEdge : Ord k => ZeroGroup v => (v -> v) -> k -> k -> v -> Box (Box v k) k -> Box (Box v k) k
+setMirroredEdge mirror u v w m =
+  if u == v then setNestedBox u u w m else setNestedBox v u (mirror w) (setNestedBox u v w m)
+
+||| Accumulates edge `(u, v) += w` and mirrored `(v, u) += mirror w` (diagonal `(u, u)` accumulated once).
+public export
+addAtMirroredEdge : Ord k => ZeroGroup v => (v -> v) -> k -> k -> v -> Box (Box v k) k -> Box (Box v k) k
+addAtMirroredEdge mirror u v w m =
+  if u == v then addAtNestedBox u u w m else addAtNestedBox v u (mirror w) (addAtNestedBox u v w m)
+
+||| Builds a mirrored nested `Box (Box v k) k` from `(u, v, w)` entries using `mirror` on `(v, u)`.
+public export
+fromListMirroredNested : Ord k => ZeroGroup v => (v -> v) -> List (k, k, v) -> Box (Box v k) k
+fromListMirroredNested mirror = foldl (\acc, (u, v, w) => addAtMirroredEdge mirror u v w acc) BoxLeaf
+
 ||| Sets a symmetric edge `(u, v) := w` and `(v, u) := w`.
 public export
 setSymEdge : Ord k => ZeroGroup v => k -> k -> v -> Box (Box v k) k -> Box (Box v k) k
-setSymEdge u v w m = if u == v then setNestedBox u u w m else setNestedBox v u w (setNestedBox u v w m)
+setSymEdge = setMirroredEdge id
 
 ||| Accumulates a symmetric edge `(u, v) += w` and `(v, u) += w`.
 public export
 addAtSymEdge : Ord k => ZeroGroup v => k -> k -> v -> Box (Box v k) k -> Box (Box v k) k
-addAtSymEdge u v w m = if u == v then addAtNestedBox u u w m else addAtNestedBox v u w (addAtNestedBox u v w m)
+addAtSymEdge = addAtMirroredEdge id
 
 ||| Builds a symmetric nested `Box (Box v k) k` from `(u, v, w)` entries (mirroring off-diagonal weights).
 public export
 fromListSymNested : Ord k => ZeroGroup v => List (k, k, v) -> Box (Box v k) k
-fromListSymNested = foldl (\acc, (u, v, w) => addAtSymEdge u v w acc) BoxLeaf
+fromListSymNested = fromListMirroredNested id
 
 ||| Sets an antisymmetric edge `(u, v) := w` and `(v, u) := negWeight w` (keeping diagonal if `u == v`).
 public export
 setAntisymEdge : Ord k => ZeroGroup v => k -> k -> v -> Box (Box v k) k -> Box (Box v k) k
-setAntisymEdge u v w m = if u == v then setNestedBox u u w m else setNestedBox v u (negWeight w) (setNestedBox u v w m)
+setAntisymEdge = setMirroredEdge negWeight
 
 ||| Accumulates an antisymmetric edge `(u, v) += w` and `(v, u) -= w`.
 public export
 addAtAntisymEdge : Ord k => ZeroGroup v => k -> k -> v -> Box (Box v k) k -> Box (Box v k) k
-addAtAntisymEdge u v w m = if u == v then addAtNestedBox u u w m else addAtNestedBox v u (negWeight w) (addAtNestedBox u v w m)
+addAtAntisymEdge = addAtMirroredEdge negWeight
 
 ||| Builds an antisymmetric nested `Box (Box v k) k` from `(u, v, w)` entries.
 public export
 fromListAntisymNested : Ord k => ZeroGroup v => List (k, k, v) -> Box (Box v k) k
-fromListAntisymNested = foldl (\acc, (u, v, w) => addAtAntisymEdge u v w acc) BoxLeaf
+fromListAntisymNested = fromListMirroredNested negWeight
 
 ||| Decides whether `m == transposeNested m`.
 public export
