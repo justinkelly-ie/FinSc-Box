@@ -1122,36 +1122,6 @@ public export
 fromListMirroredNested : Ord k => ZeroGroup v => (v -> v) -> List (k, k, v) -> Box (Box v k) k
 fromListMirroredNested mirror = foldl (\acc, (u, v, w) => addAtMirroredEdge mirror u v w acc) BoxLeaf
 
-||| Sets a symmetric edge `(u, v) := w` and `(v, u) := w`.
-public export
-setSymEdge : Ord k => ZeroGroup v => k -> k -> v -> Box (Box v k) k -> Box (Box v k) k
-setSymEdge = setMirroredEdge id
-
-||| Accumulates a symmetric edge `(u, v) += w` and `(v, u) += w`.
-public export
-addAtSymEdge : Ord k => ZeroGroup v => k -> k -> v -> Box (Box v k) k -> Box (Box v k) k
-addAtSymEdge = addAtMirroredEdge id
-
-||| Builds a symmetric nested `Box (Box v k) k` from `(u, v, w)` entries (mirroring off-diagonal weights).
-public export
-fromListSymNested : Ord k => ZeroGroup v => List (k, k, v) -> Box (Box v k) k
-fromListSymNested = fromListMirroredNested id
-
-||| Sets an antisymmetric edge `(u, v) := w` and `(v, u) := negWeight w` (keeping diagonal if `u == v`).
-public export
-setAntisymEdge : Ord k => ZeroGroup v => k -> k -> v -> Box (Box v k) k -> Box (Box v k) k
-setAntisymEdge = setMirroredEdge negWeight
-
-||| Accumulates an antisymmetric edge `(u, v) += w` and `(v, u) -= w`.
-public export
-addAtAntisymEdge : Ord k => ZeroGroup v => k -> k -> v -> Box (Box v k) k -> Box (Box v k) k
-addAtAntisymEdge = addAtMirroredEdge negWeight
-
-||| Builds an antisymmetric nested `Box (Box v k) k` from `(u, v, w)` entries.
-public export
-fromListAntisymNested : Ord k => ZeroGroup v => List (k, k, v) -> Box (Box v k) k
-fromListAntisymNested = fromListMirroredNested negWeight
-
 ||| Decides whether `m == transposeNested m`.
 public export
 isSymNested : Ord k => ZeroGroup v => Box (Box v k) k -> Bool
