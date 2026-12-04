@@ -512,11 +512,6 @@ public export
 totalMassBox : ZeroGroup v => Box v k -> v
 totalMassBox = foldBox (\_, w, acc => addWeight acc w) zeroWeight
 
-||| Sums payloads matching `pred k` in `Box v k` without allocating an intermediate filtered tree.
-public export
-sumBoxWhere : ZeroGroup v => (k -> Bool) -> Box v k -> v
-sumBoxWhere pred = foldBox (\k, w, acc => if pred k then addWeight acc w else acc) zeroWeight
-
 ||| Filters entries of `Box c k` by a key predicate in O(N) with zero key comparisons.
 public export
 filterBox : (k -> Bool) -> Box c k -> Box c k
@@ -685,11 +680,6 @@ mulDivPruneBox num den minCut b =
 public export
 scaleDivPruneBox : (den, minCut : BoxInt) -> Box BoxInt k -> Box BoxInt k
 scaleDivPruneBox = mulDivPruneBox 1
-
-||| Prunes entries of a `Box BoxInt k` whose magnitudes are strictly below `minCut`.
-public export
-pruneMinBox : BoxInt -> Box BoxInt k -> Box BoxInt k
-pruneMinBox = mulDivPruneBox 1 1
 
 ------------------------------------------------------------------------
 -- 7. STANDARD ALGEBRAIC INSTANCES ON `Box v k` (ARBITRARY NESTING)
@@ -874,11 +864,6 @@ public export
 nestedNodeCount : ZeroGroup v => Box (Box v b) a -> Nat
 nestedNodeCount = foldBox (\_, row, acc => acc + treeSizeNonZero row) 0
 
-||| Total L1 magnitude sum across a scalar-valued nested `Box (Box c b) a`.
-public export
-totalL1Nested : MultisetWeight c => Box (Box c b) a -> Nat
-totalL1Nested = foldBox (\_, row, acc => acc + totalL1Box row) 0
-
 ||| In-order two-level fold over all active `(row, col, payload)` triples.
 public export
 foldNestedBox : (a -> b -> v -> acc -> acc) -> acc -> Box (Box v b) a -> acc
@@ -960,11 +945,6 @@ diagEmbedNested = mapPruneWithKeyBox (\k, w => singletonBox k w)
 public export
 offDiagNested : Ord k => ZeroGroup v => Box (Box v k) k -> Box (Box v k) k
 offDiagNested = mapPruneWithKeyBox (\k, row => deleteBox k row)
-
-||| Retains only the coincidence diagonal sector `M_diag` inside `Box (Box v k) k`.
-public export
-diagSectorNested : Ord k => ZeroGroup v => Box (Box v k) k -> Box (Box v k) k
-diagSectorNested = mapPruneWithKeyBox (\k, row => singletonBox k (lookupBox k row))
 
 ||| Single-pass AVL-split partition of `Box (Box v k) k` into `(M_diag, M_off)`.
 public export

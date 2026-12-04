@@ -49,12 +49,6 @@ public export
 observeLinearWith : {0 a : Type} -> ExternalLens a out -> (uIn : a) -> PureObservation uIn out
 observeLinearWith lens uIn = MkPureObs uIn (applyExternalLens lens uIn) Refl
 
-||| Translates an `ExternalLens` in observer `(spaceShift, timeShift)` coordinates via `addHMSet` (`[+1, -1] = []`).
-public export
-shiftExternalLens : (dSpace, dTime : PureMultiset) -> ExternalLens src out -> ExternalLens src out
-shiftExternalLens dSpace dTime lens =
-  MkExternalLens lens.focus (addHMSet lens.spaceShift dSpace) (addHMSet lens.timeShift dTime) lens.project
-
 ||| Composes two pure focus/readout `ExternalLens` stages additively on observer `(spaceShift, timeShift)`
 ||| coordinates via `addHMSet` (`[+1, -1] = []`), keeping `focus = inner.focus` and `project = outer.project`.
 public export

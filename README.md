@@ -12,7 +12,7 @@ FinSc-Space (Layer 2: Geometry.{Affine, Projective} + Dynamics)
 FinSc-Lens (Layer 3: External non-perturbing horizons, projective & frame readouts)
     │
     ▼
-Finite-Science (Layer 4: Top-of-stack lab & audit suite)
+FinSc-Physics (Layer 4: Variational, GaugeSpin, Conservation -> Finite-Science shell)
 ```
 
 ## Modules
