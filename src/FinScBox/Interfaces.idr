@@ -59,15 +59,34 @@ GroupCoord a => GroupCoord b => GroupCoord (a, b) where
 -- 2. MULTIPLICITY WEIGHTS & CORE MULTISET ALGEBRA OPERATORS
 -----------------------------------------------------------------------
 
-||| Core multiplicity weight ring interface shared by `Box c k`, `HereditaryMSet c`,
-||| and `Maxel c a b form`.
+||| Core multiplicity weight ring interface shared by nested `Box` and `HereditaryMSet c`,
+||| separating additive zero-group cancellation (`ZeroGroup`), scalar multiplication
+||| (`MultisetWeight`), and recursive linear payloads (`MultisetLinear`).
 public export
-interface Ord c => MultisetWeight c where
-  zeroWeight : c
+interface Ord v => ZeroGroup v where
+  zeroWeight     : v
+  isZero         : v -> Bool
+  addWeight      : v -> v -> v
+  negWeight      : v -> v
+  hadamardWeight : v -> v -> v
+
+public export
+subWeight : ZeroGroup v => v -> v -> v
+subWeight x y = addWeight x (negWeight y)
+
+||| Linear scalar action and inner pairing over any
+||| `ZeroGroup` payload `v` (scalars directly, or arbitrarily nested `Box v k`).
+public export
+interface (ZeroGroup v, ZeroGroup c) => MultisetLinear c v | v where
+  isUnitScalar   : c -> Bool
+  scaleWeight    : c -> v -> v
+  dotWeight      : v -> v -> c
+
+||| Scalar multiplicity ring (`BoxInt`, `SignedBit`, `MultisetBit`) supporting
+||| unit creation, scalar multiplication, magnitude bounds, and ordered groups.
+public export
+interface (ZeroGroup c, MultisetLinear c c) => MultisetWeight c where
   oneWeight  : c
-  isZero     : c -> Bool
-  addWeight  : c -> c -> c
-  negWeight  : c -> c
   mulWeight  : c -> c -> c
   weightMagnitude : c -> Nat
   weightMagnitude w = if isZero w then 0 else 1
@@ -75,12 +94,22 @@ interface Ord c => MultisetWeight c where
   isOrderedGroupWeight = False
 
 public export
+ZeroGroup BoxInt where
+  zeroWeight     = MkBoxInt 0
+  isZero         = boxIsZero
+  addWeight      = addBox
+  negWeight      = negBox
+  hadamardWeight = mulBox
+
+public export
+MultisetLinear BoxInt BoxInt where
+  isUnitScalar   = (== MkBoxInt 1)
+  scaleWeight    = mulBox
+  dotWeight      = mulBox
+
+public export
 MultisetWeight BoxInt where
-  zeroWeight = MkBoxInt 0
   oneWeight  = MkBoxInt 1
-  isZero     = boxIsZero
-  addWeight  = addBox
-  negWeight  = negBox
   mulWeight  = mulBox
   weightMagnitude (MkBoxInt w) = integerToNat (abs w)
   isOrderedGroupWeight = True
@@ -130,9 +159,8 @@ Show SignedBit where
   show NegBit  = "[-1]"
 
 public export
-MultisetWeight SignedBit where
+ZeroGroup SignedBit where
   zeroWeight = ZeroBit
-  oneWeight  = PosBit
   isZero ZeroBit = True
   isZero _       = False
   addWeight ZeroBit b       = b
@@ -144,11 +172,22 @@ MultisetWeight SignedBit where
   negWeight ZeroBit = ZeroBit
   negWeight PosBit  = NegBit
   negWeight NegBit  = PosBit
-  mulWeight ZeroBit _       = ZeroBit
-  mulWeight _       ZeroBit = ZeroBit
-  mulWeight PosBit  b       = b
-  mulWeight a       PosBit  = a
-  mulWeight NegBit  NegBit  = PosBit
+  hadamardWeight ZeroBit _       = ZeroBit
+  hadamardWeight _       ZeroBit = ZeroBit
+  hadamardWeight PosBit  x       = x
+  hadamardWeight x       PosBit  = x
+  hadamardWeight NegBit  NegBit  = PosBit
+
+public export
+MultisetLinear SignedBit SignedBit where
+  isUnitScalar = (== PosBit)
+  scaleWeight  = hadamardWeight
+  dotWeight    = hadamardWeight
+
+public export
+MultisetWeight SignedBit where
+  oneWeight = PosBit
+  mulWeight = hadamardWeight
 
 public export
 QuantumCarrier SignedBit where
@@ -181,35 +220,56 @@ Show MultisetBit where
   show OneBit   = "[1]"
 
 public export
-MultisetWeight MultisetBit where
+ZeroGroup MultisetBit where
   zeroWeight = EmptyBit
-  oneWeight  = OneBit
   isZero EmptyBit = True
   isZero OneBit   = False
   addWeight EmptyBit b        = b
   addWeight a        EmptyBit = a
   addWeight OneBit   OneBit   = EmptyBit
   negWeight b = b
-  mulWeight OneBit OneBit = OneBit
-  mulWeight _      _      = EmptyBit
+  hadamardWeight OneBit OneBit = OneBit
+  hadamardWeight _      _      = EmptyBit
+
+public export
+MultisetLinear MultisetBit MultisetBit where
+  isUnitScalar = (== OneBit)
+  scaleWeight  = hadamardWeight
+  dotWeight    = hadamardWeight
+
+public export
+MultisetWeight MultisetBit where
+  oneWeight = OneBit
+  mulWeight = hadamardWeight
 
 public export
 QuantumCarrier MultisetBit where
   peelQuantum EmptyBit = Nothing
   peelQuantum OneBit   = Just (Left EmptyBit)
 
-||| Unified core multiset algebra shared by `Box c k`, `HereditaryMSet c`,
-||| and `Maxel c a b form`: additive group (`0`, `+`, `neg`, `-`), scalar
-||| scaling, and bilinear inner product (`<.>`).
+||| Unified core multiset algebra shared by `Box v k` (at any nesting depth)
+||| and `HereditaryMSet c`: scalar scaling (`scaleM`) and inner pairing (`<.>`)
+||| extending the additive zero-pruning group (`zeroM`, `addM`, `negM`, `subM`).
 public export
-interface MultisetWeight c => MultisetAlgebra c a | a where
-  zeroM  : a
-  addM   : a -> a -> a
-  negM   : a -> a
-  subM   : a -> a -> a
+interface (ZeroGroup a, MultisetWeight c) => MultisetAlgebra c a | a where
   scaleM : c -> a -> a
   dotM   : a -> a -> c
-  subM x y = addM x (negM y)
+
+public export
+zeroM : ZeroGroup a => a
+zeroM = zeroWeight
+
+public export
+addM : ZeroGroup a => a -> a -> a
+addM = addWeight
+
+public export
+negM : ZeroGroup a => a -> a
+negM = negWeight
+
+public export
+subM : ZeroGroup a => a -> a -> a
+subM = subWeight
 
 public export
 infixl 7 <.>
@@ -222,8 +282,7 @@ public export
 public export
 infixl 8 .*.
 
-||| Pointwise Hadamard product (`.*.`), supporting both closed forms (`Box`, `HereditaryMSet`)
-||| and symmetry-tracked `Maxel` parity.
+||| Pointwise Hadamard product (`.*.`) across arbitrary nested `Box`es and `HereditaryMSet c`.
 public export
 interface MultisetHadamard a b out | a, b where
   (.*.) : a -> b -> out
@@ -231,7 +290,7 @@ interface MultisetHadamard a b out | a, b where
 public export
 infixl 7 ><
 
-||| Polymorphic outer product interface shared by Cartesian coordinates (`Box c`)
+||| Polymorphic outer product (`><`) via parent-child `Box` nesting (`Box c a -> Box v b -> Box (Box v b) a`)
 ||| and Kuratowski pairing (`HereditaryMSet c`).
 public export
 interface MultisetOuter a b out | a, b where

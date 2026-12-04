@@ -320,10 +320,16 @@ public export
 selfCaretHMSet : MultisetWeight c => HereditaryMSet c -> HereditaryMSet c
 selfCaretHMSet m = caretHMSet m m
 
+||| Scales or negates every child exponent in `PureMultiset` via `caretHMSet p (wrapBox (scalarKeyHMSet d))`.
+||| Notice `-m` negates parent multiplicities, while `m ^ [[-1]]` (`scaleChildrenHMSet (-1) m`) negates child exponents.
+public export
+scaleChildrenHMSet : BoxInt -> PureMultiset -> PureMultiset
+scaleChildrenHMSet d p = caretHMSet p (wrapBox (scalarKeyHMSet d))
+
 ||| Scales every monomial exponent `x^k -> x^(d * k)` in a `PureMultiset` polynomial via `caretHMSet`.
 public export
 scaleExponentsHMSet : Nat -> PureMultiset -> PureMultiset
-scaleExponentsHMSet d p = caretHMSet p (wrapBox (scalarKeyHMSet (cast d)))
+scaleExponentsHMSet d = scaleChildrenHMSet (cast d)
 
 ||| Partitions a `PureMultiset` into null (`[]`, lightlike) vs. non-null (interior) support.
 public export
@@ -331,6 +337,11 @@ partitionNullInteriorHMSet : PureMultiset -> (PureMultiset, PureMultiset)
 partitionNullInteriorHMSet (MkHMSet b) =
   let (nullB, intB) = partitionBox (\k => k == emptyHMSet) b
   in (MkHMSet nullB, MkHMSet intB)
+
+||| Bilinear Caret pairing (`a ^ b`) partitioned into diagonal null (`[]`, `M_diag`) vs. off-null interior (`M_off`) support.
+public export
+caretNestedHMSet : PureMultiset -> PureMultiset -> (PureMultiset, PureMultiset)
+caretNestedHMSet a b = partitionNullInteriorHMSet (caretHMSet a b)
 
 ||| Kuratowski Cartesian Outer Product (`><`):
 ||| Forms pure multiset pairs `{{k1}, {k1, k2}} = [[k1], [k1, k2]]` internally,
@@ -352,6 +363,14 @@ outerHMSet (MkHMSet b1) (MkHMSet b2) =
 ------------------------------------------------------------------------
 
 public export
+MultisetWeight c => ZeroGroup (HereditaryMSet c) where
+  zeroWeight     = emptyHMSet
+  isZero         = isEmptyHMSet
+  addWeight      = addHMSet
+  negWeight      = negHMSet
+  hadamardWeight = hadamardHMSet
+
+public export
 MultisetWeight c => MonoidCoord (HereditaryMSet c) where
   combine = addHMSet
   origin  = emptyHMSet
@@ -371,10 +390,6 @@ MultisetWeight c => Monoid (HereditaryMSet c) where
 
 public export
 MultisetWeight c => MultisetAlgebra c (HereditaryMSet c) where
-  zeroM  = emptyHMSet
-  addM   = addHMSet
-  negM   = negHMSet
-  subM   = subHMSet
   scaleM = scaleHMSet
   dotM   = dotHMSet
 
@@ -500,31 +515,31 @@ dividesNatPos d n = go n n
     go Z     (S _) = False
     go (S f) remN  = if remN < d then False else go f (minus remN d)
 
-||| Extracts `Psi_d(x)` from the `(monomialKey, d)` `GeneralForm` factor `Maxel`.
+||| Extracts `Psi_d(x)` from the `Nat -> PureMultiset` factor `Box PureMultiset Nat`.
 public export
-lookupGohPsi : Nat -> Maxel BoxInt PureMultiset Nat GeneralForm -> PureMultiset
+lookupGohPsi : Nat -> Box PureMultiset Nat -> PureMultiset
 lookupGohPsi d tbl =
-  let p = MkHMSet (actMaxelR tbl (singletonBox d 1))
+  let p = lookupBox d tbl
   in if p == emptyHMSet then 1 else p
 
-||| Builds the 2-index polynomial factor Maxel `[monomialKey, d] -> coeff` for `d = 1..n`
+||| Builds the nested factor `Box PureMultiset Nat` (`d -> Psi_d(x)`) for `d = 1..n`
 ||| via `Psi_k(x) = Z_k(x) / prod_{d | k, d < k} Psi_d(x)` with zero hardcoded lookup tables.
 public export
-gohPsiMaxelUpTo : Nat -> Maxel BoxInt PureMultiset Nat GeneralForm
-gohPsiMaxelUpTo n = go n 1 emptyMaxel
+gohPsiBoxUpTo : Nat -> Box PureMultiset Nat
+gohPsiBoxUpTo n = go n 1 BoxLeaf
   where
-    stripDivs : Nat -> Nat -> Nat -> PureMultiset -> Maxel BoxInt PureMultiset Nat GeneralForm -> PureMultiset
+    stripDivs : Nat -> Nat -> Nat -> PureMultiset -> Box PureMultiset Nat -> PureMultiset
     stripDivs Z       _ _ cur _   = cur
     stripDivs (S rem) d k cur tbl =
       if d >= k then cur
       else let nxt = if dividesNatPos d k then divExactPolyHMSet cur (lookupGohPsi d tbl) else cur
            in stripDivs rem (S d) k nxt tbl
 
-    go : Nat -> Nat -> Maxel BoxInt PureMultiset Nat GeneralForm -> Maxel BoxInt PureMultiset Nat GeneralForm
+    go : Nat -> Nat -> Box PureMultiset Nat -> Box PureMultiset Nat
     go Z       _ acc = acc
     go (S rem) k acc =
-      let MkHMSet bPsi = stripDivs k 1 k (spreadZHMSet k) acc
-          acc1         = acc <+> MkMaxel (tensorBox bPsi (singletonBox k 1))
+      let psi  = stripDivs k 1 k (spreadZHMSet k) acc
+          acc1 = setBox k psi acc
       in go rem (S k) acc1
 
 ||| Computes the `n`-th irreducible Cigler-Herbig spread polynomial factor `Psi_n(x)` for any `n >= 1`
@@ -532,7 +547,7 @@ gohPsiMaxelUpTo n = go n 1 emptyMaxel
 public export
 gohPsiFactor : Nat -> PureMultiset
 gohPsiFactor Z = 1
-gohPsiFactor n = lookupGohPsi n (gohPsiMaxelUpTo n)
+gohPsiFactor n = lookupGohPsi n (gohPsiBoxUpTo n)
 
 public export
 powNatNum : Num a => a -> Nat -> a

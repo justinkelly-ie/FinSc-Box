@@ -122,11 +122,13 @@ joinLeftBox l k w r@(BoxNode hr rl rx rw rr) =
 public export
 joinBox : Box c k -> k -> c -> Box c k -> Box c k
 joinBox l k w r =
-  if boxHeight l > boxHeight r + 1
-    then joinRightBox l k w r
-    else if boxHeight r > boxHeight l + 1
-      then joinLeftBox l k w r
-      else mkBoxNode l k w r
+  let hl = boxHeight l
+      hr = boxHeight r
+  in if hl > hr + 1
+       then joinRightBox l k w r
+       else if hr > hl + 1
+         then joinLeftBox l k w r
+         else BoxNode (S (if hl >= hr then hl else hr)) l k w r
 
 ||| Joins two disjoint ordered AVL trees (`keys l < keys r`) with zero key comparisons.
 public export
@@ -189,19 +191,19 @@ alterBoxWith cmp mkK f (BoxNode _ l x cur r) =
     LT => balanceBoxNode (alterBoxWith cmp mkK f l) x cur r
     GT => balanceBoxNode l x cur (alterBoxWith cmp mkK f r)
 
-||| Generic zero-allocation key-comparator lookup on `Box c k`, returning `zeroWeight` when absent.
+||| Generic zero-allocation key-comparator lookup on `Box v k`, returning `zeroWeight` when absent.
 public export
-lookupWith : MultisetWeight c => (k -> Ordering) -> Box c k -> c
+lookupWith : ZeroGroup v => (k -> Ordering) -> Box v k -> v
 lookupWith = lookupWithDefault zeroWeight
 
-||| Generic zero-pruning overwrite on `Box c k` using custom comparator `cmp` and lazy key constructor `mkK`.
+||| Generic zero-pruning overwrite on `Box v k` using custom comparator `cmp` and lazy key constructor `mkK`.
 public export
-setWith : MultisetWeight c => (k -> Ordering) -> (() -> k) -> c -> Box c k -> Box c k
+setWith : ZeroGroup v => (k -> Ordering) -> (() -> k) -> v -> Box v k -> Box v k
 setWith cmp mkK w = alterBoxWith cmp mkK (\_ => if isZero w then Nothing else Just w)
 
-||| Generic zero-pruning accumulation on `Box c k` using custom comparator `cmp` and lazy key constructor `mkK`.
+||| Generic zero-pruning accumulation on `Box v k` using custom comparator `cmp` and lazy key constructor `mkK`.
 public export
-addAtWith : MultisetWeight c => (k -> Ordering) -> (() -> k) -> c -> Box c k -> Box c k
+addAtWith : ZeroGroup v => (k -> Ordering) -> (() -> k) -> v -> Box v k -> Box v k
 addAtWith cmp mkK dw m =
   if isZero dw then m
   else alterBoxWith cmp mkK
@@ -210,60 +212,37 @@ addAtWith cmp mkK dw m =
             Just cur => let newW = addWeight cur dw in if isZero newW then Nothing else Just newW)
          m
 
-||| Looks up a key in `Box c k`, returning `zeroWeight` when absent.
+||| Looks up a key in `Box v k`, returning `zeroWeight` when absent.
 public export
-lookupBox : Ord k => MultisetWeight c => k -> Box c k -> c
+lookupBox : Ord k => ZeroGroup v => k -> Box v k -> v
 lookupBox val = lookupWith (compare val)
 
 ||| Canonical zero-pruning overwrite: sets `val` to `w`, deleting the node
 ||| whenever `isZero w` holds so `BoxLeaf` remains the unique canonical zero.
 public export
-setBox : Ord k => MultisetWeight c => k -> c -> Box c k -> Box c k
+setBox : Ord k => ZeroGroup v => k -> v -> Box v k -> Box v k
 setBox val = setWith (compare val) (\() => val)
 
 ||| Accumulates `dw` onto `val` (`cur + dw`), pruning on annihilation.
 public export
-addAtKeyBox : Ord k => MultisetWeight c => k -> c -> Box c k -> Box c k
+addAtKeyBox : Ord k => ZeroGroup v => k -> v -> Box v k -> Box v k
 addAtKeyBox val = addAtWith (compare val) (\() => val)
-
-||| Direct lexicographic pair comparison avoiding per-call `Ord (a, b)` dictionary allocation.
-public export
-comparePairDirect : Ord a => Ord b => a -> b -> (a, b) -> Ordering
-comparePairDirect x y (kx, ky) =
-  case compare x kx of
-    EQ  => compare y ky
-    ord => ord
-
-||| Zero-tuple-allocation lookup on `Box c (a, b)` avoiding `Ord (a, b)` dictionary construction.
-public export
-lookupPairBox : Ord a => Ord b => MultisetWeight c => a -> b -> Box c (a, b) -> c
-lookupPairBox x y = lookupWith (comparePairDirect x y)
-
-||| Zero-dictionary-allocation overwrite on `Box c (a, b)`, reusing existing key pair on updates.
-public export
-setPairBox : Ord a => Ord b => MultisetWeight c => a -> b -> c -> Box c (a, b) -> Box c (a, b)
-setPairBox x y = setWith (comparePairDirect x y) (\() => (x, y))
-
-||| Zero-dictionary-allocation accumulation on `Box c (a, b)`, reusing existing key pair on updates.
-public export
-addAtPairBox : Ord a => Ord b => MultisetWeight c => a -> b -> c -> Box c (a, b) -> Box c (a, b)
-addAtPairBox x y = addAtWith (comparePairDirect x y) (\() => (x, y))
 
 ------------------------------------------------------------------------
 -- 4. CONSTRUCTORS & IN-ORDER FOLDING
 ------------------------------------------------------------------------
 
-||| Constructs a `Box c k` from a list of `(key, weight)` pairs, accumulating duplicates and pruning zeros.
+||| Constructs a `Box v k` from a list of `(key, payload)` pairs, accumulating duplicates and pruning zeros.
 public export
-fromListBox : Ord k => MultisetWeight c => List (k, c) -> Box c k
+fromListBox : Ord k => ZeroGroup v => List (k, v) -> Box v k
 fromListBox = foldl (\acc, (k, w) => addAtKeyBox k w acc) BoxLeaf
 
-||| Constructs a canonical `Box c (Fin n)` by tabulating `f : Fin n -> c`.
+||| Constructs a canonical `Box v (Fin n)` by tabulating `f : Fin n -> v`.
 public export
-tabulateFinBox : {n : Nat} -> MultisetWeight c => (Fin n -> c) -> Box c (Fin n)
+tabulateFinBox : {n : Nat} -> ZeroGroup v => (Fin n -> v) -> Box v (Fin n)
 tabulateFinBox f = go n id BoxLeaf
   where
-    go : (k : Nat) -> (Fin k -> Fin n) -> Box c (Fin n) -> Box c (Fin n)
+    go : (k : Nat) -> (Fin k -> Fin n) -> Box v (Fin n) -> Box v (Fin n)
     go Z     _   acc = acc
     go (S m) inj acc = go m (\x => inj (FS x)) (setBox (inj FZ) (f (inj FZ)) acc)
 
@@ -274,9 +253,9 @@ maxKeyBox BoxLeaf             = Nothing
 maxKeyBox (BoxNode _ _ k _ BoxLeaf) = Just k
 maxKeyBox (BoxNode _ _ _ _ r) = maxKeyBox r
 
-||| Constructs a zero-pruned singleton `Box c k`.
+||| Constructs a zero-pruned singleton `Box v k`.
 public export
-singletonBox : MultisetWeight c => k -> c -> Box c k
+singletonBox : ZeroGroup v => k -> v -> Box v k
 singletonBox k w = if isZero w then BoxLeaf else BoxNode 1 BoxLeaf k w BoxLeaf
 
 ||| In-order left fold `(k -> c -> acc -> acc)` over `Box c k`.
@@ -313,9 +292,9 @@ mapBoxWeight : (c -> d) -> Box c k -> Box d k
 mapBoxWeight _ BoxLeaf = BoxLeaf
 mapBoxWeight f (BoxNode h l k w r) = BoxNode h (mapBoxWeight f l) k (f w) (mapBoxWeight f r)
 
-||| Evaluates the number of active non-zero weight nodes in a `Box c k` with zero heap allocation.
+||| Evaluates the number of active non-zero weight nodes in a `Box v k` with zero heap allocation.
 public export
-treeSizeNonZero : MultisetWeight c => Box c k -> Nat
+treeSizeNonZero : ZeroGroup v => Box v k -> Nat
 treeSizeNonZero = foldBox (\_, w, acc => if isZero w then acc else S acc) 0
 
 ||| Sum of unsigned `weightMagnitude`s across all top-level entries of `Box c k` in O(N).
@@ -354,15 +333,20 @@ findBox f (BoxNode _ l k w r) =
         Just res => Just res
         Nothing  => findBox f r
 
+||| Maps a key-aware function over `Box c k` and prunes any resulting `zeroWeight` entries in O(N) with zero key comparisons.
+public export
+mapPruneWithKeyBox : ZeroGroup d => (k -> c -> d) -> Box c k -> Box d k
+mapPruneWithKeyBox _ BoxLeaf = BoxLeaf
+mapPruneWithKeyBox f (BoxNode _ l k w r) =
+  let l' = mapPruneWithKeyBox f l
+      r' = mapPruneWithKeyBox f r
+      w' = f k w
+  in if isZero w' then join2Box l' r' else joinBox l' k w' r'
+
 ||| Maps a weight function over `Box c k` and prunes any resulting `zeroWeight` entries in O(N) with zero key comparisons.
 public export
-mapPruneBox : MultisetWeight d => (c -> d) -> Box c k -> Box d k
-mapPruneBox _ BoxLeaf = BoxLeaf
-mapPruneBox f (BoxNode _ l k w r) =
-  let l' = mapPruneBox f l
-      r' = mapPruneBox f r
-      w' = f w
-  in if isZero w' then join2Box l' r' else joinBox l' k w' r'
+mapPruneBox : ZeroGroup d => (c -> d) -> Box c k -> Box d k
+mapPruneBox f = mapPruneWithKeyBox (\_, w => f w)
 
 ------------------------------------------------------------------------
 -- 5. BOUNDED LEFT-SPINE ZIPPER, EQUALITY & ORDERING (ZERO LIST ALLOCATION)
@@ -382,7 +366,7 @@ pushLeftBox (BoxNode _ l k w r) acc = pushLeftBox l (BZCons k w r acc)
 
 ||| Bounded probe pop distinguishing clean exhaustion (`Just Nothing`) from probe fuel exhaustion (`Nothing`).
 public export
-popNextNonZeroZipperTry : MultisetWeight c => Nat -> BoxZipper c k -> Maybe (Maybe (k, c, BoxZipper c k))
+popNextNonZeroZipperTry : ZeroGroup v => Nat -> BoxZipper v k -> Maybe (Maybe (k, v, BoxZipper v k))
 popNextNonZeroZipperTry _ BZNil = Just Nothing
 popNextNonZeroZipperTry Z _     = Nothing
 popNextNonZeroZipperTry (S fuel) (BZCons k w r rest) =
@@ -392,8 +376,8 @@ popNextNonZeroZipperTry (S fuel) (BZCons k w r rest) =
 ||| Zero-pre-scan probe comparator returning `Just ord` when decided within `fuel` steps,
 ||| avoiding `boxNodeCount` scans on early mismatches and small trees.
 public export
-compareBoxZipperTry : Ord k => MultisetWeight c =>
-                      Nat -> BoxZipper c k -> BoxZipper c k -> Maybe Ordering
+compareBoxZipperTry : Ord k => ZeroGroup v =>
+                      Nat -> BoxZipper v k -> BoxZipper v k -> Maybe Ordering
 compareBoxZipperTry Z _ _ = Nothing
 compareBoxZipperTry (S fuel) z1 z2 =
   case (popNextNonZeroZipperTry (S fuel) z1, popNextNonZeroZipperTry (S fuel) z2) of
@@ -408,16 +392,16 @@ compareBoxZipperTry (S fuel) z1 z2 =
         ord => Just ord
     _ => Nothing
 
-||| Zero-allocation fast path checking equality when two `Box c k` trees share identical AVL shape.
+||| Zero-allocation fast path checking equality when two `Box v k` trees share identical AVL shape.
 public export
-sameShapeBoxEqual : Eq k => MultisetWeight c => Box c k -> Box c k -> Bool
+sameShapeBoxEqual : Eq k => ZeroGroup v => Box v k -> Box v k -> Bool
 sameShapeBoxEqual BoxLeaf BoxLeaf = True
 sameShapeBoxEqual (BoxNode h1 l1 k1 w1 r1) (BoxNode h2 l2 k2 w2 r2) =
   h1 == h2 && k1 == k2 && w1 == w2 && sameShapeBoxEqual l1 l2 && sameShapeBoxEqual r1 r2
 sameShapeBoxEqual _ _ = False
 
 public export
-eqBoxZipperTry : Eq k => MultisetWeight c => Nat -> BoxZipper c k -> BoxZipper c k -> Maybe Bool
+eqBoxZipperTry : Eq k => ZeroGroup v => Nat -> BoxZipper v k -> BoxZipper v k -> Maybe Bool
 eqBoxZipperTry Z _ _ = Nothing
 eqBoxZipperTry (S fuel) z1 z2 =
   case (popNextNonZeroZipperTry (S fuel) z1, popNextNonZeroZipperTry (S fuel) z2) of
@@ -431,7 +415,7 @@ eqBoxZipperTry (S fuel) z1 z2 =
 ||| Structural equality test via zero-allocation same-shape check, bounded O(1) probe,
 ||| and full incremental non-zero zipper fallback.
 public export
-structuralBoxTreeEqual : Eq k => MultisetWeight c => Box c k -> Box c k -> Bool
+structuralBoxTreeEqual : Eq k => ZeroGroup v => Box v k -> Box v k -> Bool
 structuralBoxTreeEqual t1 t2 =
   sameShapeBoxEqual t1 t2 ||
   let z1 = pushLeftBox t1 BZNil
@@ -441,17 +425,17 @@ structuralBoxTreeEqual t1 t2 =
        Nothing  => fromMaybe True (eqBoxZipperTry (S (boxNodeCount t1 + boxNodeCount t2)) z1 z2)
 
 public export
-Eq k => MultisetWeight c => Eq (Box c k) where
+Eq k => ZeroGroup v => Eq (Box v k) where
   (==) = structuralBoxTreeEqual
 
 public export
-Eq k => MultisetWeight c => Eq (BoxZipper c k) where
+Eq k => ZeroGroup v => Eq (BoxZipper v k) where
   BZNil               == BZNil               = True
   (BZCons k1 w1 r1 x) == (BZCons k2 w2 r2 y) = k1 == k2 && w1 == w2 && r1 == r2 && x == y
   _                   == _                   = False
 
 public export
-Ord k => MultisetWeight c => Ord (Box c k) where
+Ord k => ZeroGroup v => Ord (Box v k) where
   compare t1 t2 =
     let z1 = pushLeftBox t1 BZNil
         z2 = pushLeftBox t2 BZNil
@@ -468,17 +452,17 @@ Foldable (Box c) where
   foldr f z t = foldBoxTreeR (\x, _, acc => f x acc) z t
 
 ------------------------------------------------------------------------
--- 6. POINTWISE ALGEBRAIC, RELATIONAL & PAIRWISE PRODUCT OPERATORS
+-- 6. POINTWISE ALGEBRAIC, RELATIONAL & NESTED PRODUCT OPERATORS
 ------------------------------------------------------------------------
 
-||| Pointwise negation of all weights in a `Box c k`.
+||| Pointwise negation of all payloads in a `Box v k`.
 public export
-negateBox : MultisetWeight c => Box c k -> Box c k
+negateBox : ZeroGroup v => Box v k -> Box v k
 negateBox = mapBoxWeight negWeight
 
 ||| Tree-to-tree AVL split/join merge (`A + B` when `negRight = False`, `A - B` when `negRight = True`).
 public export
-mergeSplitBox : Ord k => MultisetWeight c => (negRight : Bool) -> Box c k -> Box c k -> Box c k
+mergeSplitBox : Ord k => ZeroGroup v => (negRight : Bool) -> Box v k -> Box v k -> Box v k
 mergeSplitBox negRight BoxLeaf t2 = if negRight then negateBox t2 else t2
 mergeSplitBox _        t1 BoxLeaf = t1
 mergeSplitBox negRight (BoxNode _ l1 k w1 r1) t2 =
@@ -493,45 +477,44 @@ mergeSplitBox negRight (BoxNode _ l1 k w1 r1) t2 =
 
 ||| Unified AVL superposition/difference (`A + B` or `A - B`), pruning zeros.
 public export
-mergeBox : Ord k => MultisetWeight c => (negRight : Bool) -> Box c k -> Box c k -> Box c k
+mergeBox : Ord k => ZeroGroup v => (negRight : Bool) -> Box v k -> Box v k -> Box v k
 mergeBox negRight BoxLeaf t2 = if negRight then negateBox t2 else t2
 mergeBox _        t1 BoxLeaf = t1
-mergeBox negRight t1 t2 =
-  let h1 = boxHeight t1
-      h2 = boxHeight t2
-  in if h1 > h2 + 2
-       then foldBox (\k, w, acc => addAtKeyBox k (if negRight then negWeight w else w) acc) t1 t2
-       else if h2 > h1 + 2
-         then let base = if negRight then negateBox t2 else t2
-              in foldBox (\k, w, acc => addAtKeyBox k w acc) base t1
-         else mergeSplitBox negRight t1 t2
+mergeBox negRight t1@(BoxNode h1 _ _ _ _) t2@(BoxNode h2 _ _ _ _) =
+  if h1 > h2 + 2
+    then foldBox (\k, w, acc => addAtKeyBox k (if negRight then negWeight w else w) acc) t1 t2
+    else if h2 > h1 + 2
+      then let base = if negRight then negateBox t2 else t2
+           in foldBox (\k, w, acc => addAtKeyBox k w acc) base t1
+      else mergeSplitBox negRight t1 t2
 
-||| Exact pointwise superposition/sum of two `Box c k` structures (`A + B`), pruning zeros.
+||| Exact pointwise superposition/sum of two `Box v k` structures (`A + B`), pruning zeros.
 public export
-unionBox : Ord k => MultisetWeight c => Box c k -> Box c k -> Box c k
+unionBox : Ord k => ZeroGroup v => Box v k -> Box v k -> Box v k
 unionBox = mergeBox False
 
-||| Pointwise difference of two `Box c k` structures (`A - B`), pruning zeros.
+||| Pointwise difference of two `Box v k` structures (`A - B`), pruning zeros.
 public export
-subBox : Ord k => MultisetWeight c => Box c k -> Box c k -> Box c k
+subBox : Ord k => ZeroGroup v => Box v k -> Box v k -> Box v k
 subBox = mergeBox True
 
-||| Pointwise scalar multiplication by `s : c`, annihilating on `isZero s` and fast-pathing `oneWeight`.
+||| Pointwise scalar multiplication by `s : c`, annihilating on `isZero s` and fast-pathing unit scalars.
 public export
-scaleBox : MultisetWeight c => c -> Box c k -> Box c k
+scaleBox : MultisetLinear c v => c -> Box v k -> Box v k
+scaleBox _ BoxLeaf = BoxLeaf
 scaleBox s t =
   if isZero s then BoxLeaf
-  else if s == oneWeight then t
-  else mapBoxWeight (mulWeight s) t
+  else if isUnitScalar {c} {v} s then t
+  else mapPruneBox (scaleWeight s) t
 
-||| Total signed weight (`sum_k w_k`) across all active coordinates.
+||| Total signed payload (`sum_k w_k`) across all active coordinates.
 public export
-totalMassBox : MultisetWeight c => Box c k -> c
+totalMassBox : ZeroGroup v => Box v k -> v
 totalMassBox = foldBox (\_, w, acc => addWeight acc w) zeroWeight
 
-||| Sums weights matching `pred k` in `Box c k` without allocating an intermediate filtered tree.
+||| Sums payloads matching `pred k` in `Box v k` without allocating an intermediate filtered tree.
 public export
-sumBoxWhere : MultisetWeight c => (k -> Bool) -> Box c k -> c
+sumBoxWhere : ZeroGroup v => (k -> Bool) -> Box v k -> v
 sumBoxWhere pred = foldBox (\k, w, acc => if pred k then addWeight acc w else acc) zeroWeight
 
 ||| Filters entries of `Box c k` by a key predicate in O(N) with zero key comparisons.
@@ -545,7 +528,7 @@ filterBox p (BoxNode _ l k w r) =
 
 ||| Unsigned support indicator (`oneWeight {c=d}` on every non-zero key, `zeroWeight` pruned) in O(N).
 public export
-supportBox : MultisetWeight c => MultisetWeight d => Box c k -> Box d k
+supportBox : ZeroGroup v => MultisetWeight d => Box v k -> Box d k
 supportBox = mapPruneBox (\w => if isZero w then zeroWeight else oneWeight)
 
 ||| Single-pass O(N) partition of `Box c k` into `(matching, nonMatching)` with zero key comparisons.
@@ -561,24 +544,24 @@ partitionBox p (BoxNode _ l k w r) =
 
 ||| Retains entries of `t` whose keys are non-zero in `mask`, folding over the smaller-height tree.
 public export
-maskByBox : Ord k => MultisetWeight c => MultisetWeight d => Box c k -> Box d k -> Box c k
+maskByBox : Ord k => ZeroGroup v => ZeroGroup u => Box v k -> Box u k -> Box v k
 maskByBox BoxLeaf _ = BoxLeaf
 maskByBox _ BoxLeaf = BoxLeaf
-maskByBox t mask =
-  if boxHeight t <= boxHeight mask
+maskByBox t@(BoxNode ht _ _ _ _) mask@(BoxNode hm _ _ _ _) =
+  if ht <= hm
     then filterBox (\k => not (isZero (lookupBox k mask))) t
     else foldBox (\k, mw, acc => if isZero mw then acc else setBox k (lookupBox k t) acc) BoxLeaf mask
 
 ||| Retains entries of `t` whose keys are zero (absent) in `mask`.
 public export
-maskOutBox : Ord k => MultisetWeight c => MultisetWeight d => Box d k -> Box c k -> Box c k
+maskOutBox : Ord k => ZeroGroup v => ZeroGroup u => Box u k -> Box v k -> Box v k
 maskOutBox BoxLeaf t = t
 maskOutBox _ BoxLeaf = BoxLeaf
 maskOutBox mask t = filterBox (\k => isZero (lookupBox k mask)) t
 
 ||| Tree-to-tree AVL split/join Hadamard product (`O(M log(N/M + 1))`, preserving operand order).
 public export
-hadamardSplitBox : Ord k => MultisetWeight c => Bool -> Box c k -> Box c k -> Box c k
+hadamardSplitBox : Ord k => ZeroGroup v => Bool -> Box v k -> Box v k -> Box v k
 hadamardSplitBox _ BoxLeaf _ = BoxLeaf
 hadamardSplitBox _ _ BoxLeaf = BoxLeaf
 hadamardSplitBox flipMul (BoxNode _ l1 k w1 r1) t2 =
@@ -588,42 +571,40 @@ hadamardSplitBox flipMul (BoxNode _ l1 k w1 r1) t2 =
   in case optW2 of
        Nothing => join2Box l' r'
        Just w2 =>
-         let prod = if flipMul then mulWeight w2 w1 else mulWeight w1 w2
+         let prod = if flipMul then hadamardWeight w2 w1 else hadamardWeight w1 w2
          in if isZero prod then join2Box l' r' else joinBox l' k prod r'
 
-||| Pointwise Hadamard product (`A .*. B`) on `Box c k`, using split/join for comparable trees
-||| and smaller-tree lookup for tiny masks while preserving `mulWeight w1 w2` operand order.
+||| Pointwise Hadamard product (`A .*. B`) on `Box v k` at any nesting depth, using split/join for comparable trees
+||| and smaller-tree lookup for tiny masks while preserving `hadamardWeight w1 w2` operand order.
 public export
-hadamardBox : Ord k => MultisetWeight c => Box c k -> Box c k -> Box c k
+hadamardBox : Ord k => ZeroGroup v => Box v k -> Box v k -> Box v k
 hadamardBox BoxLeaf _ = BoxLeaf
 hadamardBox _ BoxLeaf = BoxLeaf
-hadamardBox t1 t2 =
-  let h1 = boxHeight t1
-      h2 = boxHeight t2
-  in if h1 <= h2
-       then if h1 <= 2
-              then foldBox (\k, w1, acc =>
-                              let prod = mulWeight w1 (lookupBox k t2)
-                              in if isZero prod then acc else setBox k prod acc)
-                           BoxLeaf t1
-              else hadamardSplitBox False t1 t2
-       else if h2 <= 2
-              then foldBox (\k, w2, acc =>
-                              let prod = mulWeight (lookupBox k t1) w2
-                              in if isZero prod then acc else setBox k prod acc)
-                           BoxLeaf t2
-              else hadamardSplitBox True t2 t1
+hadamardBox t1@(BoxNode h1 _ _ _ _) t2@(BoxNode h2 _ _ _ _) =
+  if h1 <= h2
+    then if h1 <= 2
+           then foldBox (\k, w1, acc =>
+                           let prod = hadamardWeight w1 (lookupBox k t2)
+                           in if isZero prod then acc else setBox k prod acc)
+                        BoxLeaf t1
+           else hadamardSplitBox False t1 t2
+    else if h2 <= 2
+           then foldBox (\k, w2, acc =>
+                           let prod = hadamardWeight (lookupBox k t1) w2
+                           in if isZero prod then acc else setBox k prod acc)
+                        BoxLeaf t2
+           else hadamardSplitBox True t2 t1
 
 ||| Canonical inner product (`A <.> B`) returning scalar multiplicity weight `c`,
-||| folding over the smaller-height tree while preserving `mulWeight w1 w2` operand order.
+||| folding over the smaller-height tree while preserving `dotWeight w1 w2` operand order.
 public export
-dotBox : Ord k => MultisetWeight c => Box c k -> Box c k -> c
+dotBox : Ord k => MultisetLinear c v => Box v k -> Box v k -> c
 dotBox BoxLeaf _ = zeroWeight
 dotBox _ BoxLeaf = zeroWeight
-dotBox t1 t2 =
-  if boxHeight t1 <= boxHeight t2
-    then foldBox (\k, w1, acc => addWeight acc (mulWeight w1 (lookupBox k t2))) zeroWeight t1
-    else foldBox (\k, w2, acc => addWeight acc (mulWeight (lookupBox k t1) w2)) zeroWeight t2
+dotBox t1@(BoxNode h1 _ _ _ _) t2@(BoxNode h2 _ _ _ _) =
+  if h1 <= h2
+    then foldBox (\k, w1, acc => addWeight acc (dotWeight w1 (lookupBox k t2))) zeroWeight t1
+    else foldBox (\k, w2, acc => addWeight acc (dotWeight (lookupBox k t1) w2)) zeroWeight t2
 
 ||| Generalized all-pairs box multiplication (`pairBoxWith`):
 ||| Pairs every active `(k1, w1)` in `t1` with every active `(k2, w2)` in `t2`,
@@ -647,551 +628,40 @@ pairBoxWith f t1 t2 =
           BoxLeaf
           t1
 
-||| Cartesian outer product (`tensorBox`): `Box c k1 -> Box c k2 -> Box c (k1, k2)`.
+||| Coordinate pushforward re-indexing `k1 -> k2` and summing colliding payloads.
 public export
-tensorBox : Ord k1 => Ord k2 => MultisetWeight c => Box c k1 -> Box c k2 -> Box c (k1, k2)
-tensorBox = pairBoxWith (,)
-
-||| Coordinate pushforward re-indexing `k1 -> k2` and summing colliding multiplicities.
-public export
-mapBox : Ord k2 => MultisetWeight c => (k1 -> k2) -> Box c k1 -> Box c k2
+mapBox : Ord k2 => ZeroGroup v => (k1 -> k2) -> Box v k1 -> Box v k2
 mapBox _ BoxLeaf = BoxLeaf
 mapBox f m = foldBox (\c1, w, acc => addAtKeyBox (f c1) w acc) BoxLeaf m
-
-||| Right index contraction / marginalization summing out `k2`.
-public export
-contractRBox : Ord k1 => MultisetWeight c => Box c (k1, k2) -> Box c k1
-contractRBox = mapBox fst
-
-||| Left index contraction / marginalization summing out `k1`.
-public export
-contractLBox : Ord k2 => MultisetWeight c => Box c (k1, k2) -> Box c k2
-contractLBox = mapBox snd
 
 ||| Monoidal convolution (`mulBoxWith`) over any `MonoidCoord k` and `MultisetWeight c`.
 public export
 mulBoxWith : MonoidCoord k => MultisetWeight c => Box c k -> Box c k -> Box c k
 mulBoxWith = pairBoxWith combine
 
-||| Pair coordinate transposition: swaps (a, b) -> (b, a).
+||| Shifts every key of `Box v k` by `d` (zero-pruned),
+||| using O(N) order-preserving relabeling when `isOrderPreserving {k}` holds.
 public export
-transposeBox : Ord a => Ord b => MultisetWeight c => Box c (a, b) -> Box c (b, a)
-transposeBox = mapBox (\(x, y) => (y, x))
-
-||| Row-indexed sparse pixel-fusion contraction: `[a, b] * [b, c] -> [a, c]` in O(|M2| log |M2| + work).
-public export
-composeBox : Ord a => Ord b => Ord c => MultisetWeight w =>
-             Box w (a, b) -> Box w (b, c) -> Box w (a, c)
-composeBox BoxLeaf _ = BoxLeaf
-composeBox _ BoxLeaf = BoxLeaf
-composeBox m1 m2 =
-  let rows2 = foldBox (\(b2, c), w2, acc =>
-                         if isZero w2 then acc
-                         else alterBoxWith (compare b2) (\() => b2)
-                                (\cur => Just (addAtKeyBox c w2 (fromMaybe BoxLeaf cur))) acc)
-                      BoxLeaf m2
-  in foldBox (\(a, b1), w1, acc =>
-                if isZero w1 then acc
-                else foldBox (\c, w2, acc1 => addAtPairBox a c (mulWeight w1 w2) acc1)
-                             acc (lookupWithDefault BoxLeaf (compare b1) rows2))
-             BoxLeaf m1
-
-||| Trace of a square 2D multiset: sums multiplicities on the diagonal a1 == a2.
-public export
-traceBox : Eq a => MultisetWeight c => Box c (a, a) -> c
-traceBox BoxLeaf = zeroWeight
-traceBox m =
-  foldBox (\(x, y), w, acc =>
-            if x == y then addWeight acc w else acc)
-          zeroWeight m
-
-||| Diagonal embedding of a 1D `Box c k` onto the coincidence diagonal `(k, k)` in O(N) with zero key comparisons.
-public export
-diagEmbedBox : MultisetWeight c => Box c k -> Box c (k, k)
-diagEmbedBox BoxLeaf = BoxLeaf
-diagEmbedBox (BoxNode h l k w r) = BoxNode h (diagEmbedBox l) (k, k) w (diagEmbedBox r)
-
-||| Symmetry form index of a 2-parameter Wildberger `Maxel`, type-bound to `(a, b)`:
-||| - `GeneralForm`     : arbitrary rectangular `(a, b)` or unstructured square `(k, k)`
-||| - `SymForm`         : symmetric square `(k, k)` (`M[b, a] = +M[a, b]`), half-stored on `a <= b`
-||| - `AntisymForm`     : antisymmetric square `(k, k)` (`M[b, a] = -M[a, b]`, `M[a, a] = 0`), half-stored on `a < b`
-||| - `DiagAntisymForm` : free diagonal `M[a, a]` + antisymmetric off-diagonal (`M[b, a] = -M[a, b]`), half-stored on `a <= b`
-public export
-data MaxelForm : (a : Type) -> (b : Type) -> Type where
-  GeneralForm     : MaxelForm a b
-  SymForm         : MaxelForm k k
-  AntisymForm     : MaxelForm k k
-  DiagAntisymForm : MaxelForm k k
-
-||| Form index after transposing rows and columns.
-public export
-transposeMaxelForm : MaxelForm a b -> MaxelForm b a
-transposeMaxelForm GeneralForm     = GeneralForm
-transposeMaxelForm SymForm         = SymForm
-transposeMaxelForm AntisymForm     = AntisymForm
-transposeMaxelForm DiagAntisymForm = DiagAntisymForm
-
-public export
-eqMaxelForm : {0 a, b, c, d : Type} -> MaxelForm a b -> MaxelForm c d -> Bool
-eqMaxelForm GeneralForm     GeneralForm     = True
-eqMaxelForm SymForm         SymForm         = True
-eqMaxelForm AntisymForm     AntisymForm     = True
-eqMaxelForm DiagAntisymForm DiagAntisymForm = True
-eqMaxelForm _               _               = False
-
-public export
-Eq (MaxelForm a b) where
-  (==) = eqMaxelForm
-
-public export
-Show (MaxelForm a b) where
-  show GeneralForm     = "GeneralForm"
-  show SymForm         = "SymForm"
-  show AntisymForm     = "AntisymForm"
-  show DiagAntisymForm = "DiagAntisymForm"
-
-||| Runtime singleton witness for `MaxelForm`, enabling single-instance algebraic dispatch.
-public export
-data MaxelFormTag : MaxelForm a b -> Type where
-  TagGeneral     : MaxelFormTag GeneralForm
-  TagSym         : MaxelFormTag SymForm
-  TagAntisym     : MaxelFormTag AntisymForm
-  TagDiagAntisym : MaxelFormTag DiagAntisymForm
-
-public export
-Eq (MaxelFormTag form) where
-  _ == _ = True
-
-public export
-Show (MaxelFormTag form) where
-  show TagGeneral     = "TagGeneral"
-  show TagSym         = "TagSym"
-  show TagAntisym     = "TagAntisym"
-  show TagDiagAntisym = "TagDiagAntisym"
-
-public export
-interface KnownMaxelForm (0 form : MaxelForm a b) where
-  maxelFormTag : MaxelFormTag form
-
-public export
-KnownMaxelForm GeneralForm where
-  maxelFormTag = TagGeneral
-
-public export
-KnownMaxelForm SymForm where
-  maxelFormTag = TagSym
-
-public export
-KnownMaxelForm AntisymForm where
-  maxelFormTag = TagAntisym
-
-public export
-KnownMaxelForm DiagAntisymForm where
-  maxelFormTag = TagDiagAntisym
-
-||| Canonical Wildberger 2-index Maxel `sum w_{ab} [a, b]` type-bound to `(a, b)`.
-||| Uses canonical half-storage (`a <= b` / `a < b`) and O(1) structural symmetries when `a = b`.
-public export
-record Maxel (c : Type) (a : Type) (b : Type) (form : MaxelForm a b) where
-  constructor MkMaxel
-  rawMaxelBox : Box c (a, b)
-
-public export
-(Eq a, Eq b, MultisetWeight c) => Eq (Maxel c a b form) where
-  m1 == m2 = m1.rawMaxelBox == m2.rawMaxelBox
-
-public export
-(Ord a, Ord b, MultisetWeight c) => Ord (Maxel c a b form) where
-  compare m1 m2 = compare m1.rawMaxelBox m2.rawMaxelBox
-
-public export
-(Show a, Show b, Show c) => Show (Maxel c a b form) where
-  show m = "Maxel(" ++ show (toAscListBox m.rawMaxelBox) ++ ")"
-
-public export
-emptyMaxel : Maxel c a b form
-emptyMaxel = MkMaxel BoxLeaf
-
-public export
-isEmptyMaxel : Maxel c a b form -> Bool
-isEmptyMaxel (MkMaxel BoxLeaf) = True
-isEmptyMaxel _                 = False
-
-public export
-maxelNodeCount : MultisetWeight c => Maxel c a b form -> Nat
-maxelNodeCount m = treeSizeNonZero m.rawMaxelBox
-
-||| Sums all canonically stored multiplicities in `Maxel c a b form`.
-public export
-sumStoredMaxel : MultisetWeight c => Maxel c a b form -> c
-sumStoredMaxel (MkMaxel m) = totalMassBox m
-
-||| Sums canonically stored multiplicities matching `pred a b` without allocating an intermediate `Maxel`.
-public export
-sumMaxelWhere : MultisetWeight c => (a -> b -> Bool) -> Maxel c a b form -> c
-sumMaxelWhere pred (MkMaxel m) = sumBoxWhere (\(x, y) => pred x y) m
-
-||| Folds over the canonically stored `(a, b, w)` entries of `Maxel c a b form`.
-public export
-foldStoredMaxel : (a -> b -> c -> acc -> acc) -> acc -> Maxel c a b form -> acc
-foldStoredMaxel f acc (MkMaxel m) = foldBox (\(x, y), w, a => f x y w a) acc m
-
-||| Filters canonically stored entries of `Maxel c a b form` by an index-pair predicate in O(N).
-public export
-filterMaxel : (a -> b -> Bool) -> Maxel c a b form -> Maxel c a b form
-filterMaxel p (MkMaxel m) = MkMaxel (filterBox (\(x, y) => p x y) m)
-
-||| Zeroes the coincidence diagonal `(x, x)` while preserving `form` in O(N).
-public export
-offDiagMaxel : Eq k => Maxel c k k form -> Maxel c k k form
-offDiagMaxel = filterMaxel (/=)
-
-||| Maps a weight function over stored entries of `Maxel c a b form`, pruning zeros in O(N).
-public export
-mapPruneMaxel : MultisetWeight d => (c -> d) -> Maxel c a b form -> Maxel d a b form
-mapPruneMaxel f (MkMaxel m) = MkMaxel (mapPruneBox f m)
-
-||| Retains stored entries of `Maxel c a b form` whose canonical keys are active in `mask`.
-public export
-maskByMaxel : Ord a => Ord b => MultisetWeight c => MultisetWeight d =>
-              Maxel c a b form -> Maxel d a b form -> Maxel c a b form
-maskByMaxel (MkMaxel m) (MkMaxel mask) = MkMaxel (maskByBox m mask)
-
-public export
-contractHalfBox : Ord k => MultisetWeight c => Bool -> (c -> c) -> (c -> c) -> Box c (k, k) -> Box c k
-contractHalfBox allowDiag onX onY =
-  foldBox (\(x, y), w, acc =>
-             if x == y
-               then if allowDiag then addAtKeyBox x w acc else acc
-               else addAtKeyBox y (onY w) (addAtKeyBox x (onX w) acc))
-          BoxLeaf
-
-||| Right index contraction summing out `b` across any `MaxelForm a b` (zero `toGeneralMaxel` expansion).
-public export
-contractRMaxel :
-  {auto ordA : Ord a} -> {auto mw : MultisetWeight c} ->
-  {form : MaxelForm a b} -> Maxel c a b form -> Box c a
-contractRMaxel {form = GeneralForm}     (MkMaxel m) = contractRBox @{ordA} @{mw} m
-contractRMaxel {form = SymForm}         (MkMaxel m) = contractHalfBox @{ordA} @{mw} True  id id m
-contractRMaxel {form = AntisymForm}     (MkMaxel m) = contractHalfBox @{ordA} @{mw} False id negWeight m
-contractRMaxel {form = DiagAntisymForm} (MkMaxel m) = contractHalfBox @{ordA} @{mw} True  id negWeight m
-
-||| Left index contraction summing out `a` across any `MaxelForm a b` (zero `toGeneralMaxel` expansion).
-public export
-contractLMaxel :
-  {auto ordB : Ord b} -> {auto mw : MultisetWeight c} ->
-  {form : MaxelForm a b} -> Maxel c a b form -> Box c b
-contractLMaxel {form = GeneralForm}     (MkMaxel m) = contractLBox @{ordB} @{mw} m
-contractLMaxel {form = SymForm}         (MkMaxel m) = contractHalfBox @{ordB} @{mw} True  id id m
-contractLMaxel {form = AntisymForm}     (MkMaxel m) = contractHalfBox @{ordB} @{mw} False negWeight id m
-contractLMaxel {form = DiagAntisymForm} (MkMaxel m) = contractHalfBox @{ordB} @{mw} True  negWeight id m
-
-||| Relational / matrix composition `[a, b1] * [b2, d] -> [a, d]` (`b1 == b2`) on `GeneralForm` Maxels.
-public export
-composeMaxel : Ord a => Ord b => Ord d => MultisetWeight c =>
-               Maxel c a b GeneralForm -> Maxel c b d GeneralForm -> Maxel c a d GeneralForm
-composeMaxel (MkMaxel m1) (MkMaxel m2) = MkMaxel (composeBox m1 m2)
-
-public export
-actHalfBox : Ord k => MultisetWeight c => (allowDiag, antisymOff : Bool) -> Box c (k, k) -> Box c k -> Box c k
-actHalfBox allowDiag antisymOff m v =
-  foldBox (\(x, y), w, acc =>
-             if x == y
-               then if allowDiag then addAtKeyBox x (mulWeight w (lookupBox x v)) acc else acc
-               else let vx   = lookupBox x v
-                        vy   = lookupBox y v
-                        wOpp = if antisymOff then negWeight w else w
-                    in addAtKeyBox y (mulWeight wOpp vx) (addAtKeyBox x (mulWeight w vy) acc))
-          BoxLeaf m
-
-||| Right linear action `(M v)_a = sum_b M[a, b] * v[b]` across any `MaxelForm a b` (zero `toGeneralMaxel` expansion).
-public export
-actMaxelR :
-  {auto ordA : Ord a} -> {auto ordB : Ord b} -> {auto mw : MultisetWeight c} ->
-  {form : MaxelForm a b} -> Maxel c a b form -> Box c b -> Box c a
-actMaxelR {form} (MkMaxel m) v =
-  if isEmptyMaxel (MkMaxel {form} m) then BoxLeaf
-  else case v of
-         BoxLeaf => BoxLeaf
-         _       => case form of
-                      GeneralForm     => foldBox (\(x, y), w, acc => addAtKeyBox x (mulWeight w (lookupBox y v)) acc) BoxLeaf m
-                      SymForm         => actHalfBox @{ordA} @{mw} True  False m v
-                      AntisymForm     => actHalfBox @{ordA} @{mw} False True  m v
-                      DiagAntisymForm => actHalfBox @{ordA} @{mw} True  True  m v
-
-public export
-lookupHalfBox : Ord k => MultisetWeight c => (allowDiag, antisymOff : Bool) -> k -> k -> Box c (k, k) -> c
-lookupHalfBox allowDiag antisymOff x y m =
-  case compare x y of
-    LT => lookupPairBox x y m
-    EQ => if allowDiag then lookupPairBox x x m else zeroWeight
-    GT => let w = lookupPairBox y x m in if antisymOff then negWeight w else w
-
-public export
-updateHalfBox :
-  Ord k => MultisetWeight c =>
-  (isAdd, allowDiag, antisymOff : Bool) ->
-  k -> k -> c -> Box c (k, k) -> Box c (k, k)
-updateHalfBox isAdd allowDiag antisymOff x y w m =
-  if isAdd && isZero w
-    then m
-    else case compare x y of
-           LT => if isAdd then addAtPairBox x y w m else setPairBox x y w m
-           EQ => if allowDiag then (if isAdd then addAtPairBox x x w m else setPairBox x x w m) else m
-           GT => if isAdd
-                   then addAtPairBox y x (if antisymOff then negWeight w else w) m
-                   else setPairBox   y x (if antisymOff then negWeight w else w) m
-
-||| Extracts the diagonal `(x, x)` weights of any square `Maxel` into `Box c k` in O(N) with zero `Ord k` inserts.
-public export
-diagBox : Eq k => Maxel c k k form -> Box c k
-diagBox (MkMaxel m) = go m
+shiftKeysBox : Ord k => MonoidCoord k => ZeroGroup v =>
+               k -> Box v k -> Box v k
+shiftKeysBox _ BoxLeaf = BoxLeaf
+shiftKeysBox d m =
+  if d == origin then m
+  else if isOrderPreserving {k}
+    then mapKeyMono (\k1 => combine k1 d) m
+    else mapBox (\k1 => combine k1 d) m
   where
-    go : Box c (k, k) -> Box c k
-    go BoxLeaf = BoxLeaf
-    go (BoxNode _ l (x, y) w r) =
-      let l' = go l
-          r' = go r
-      in if x == y then joinBox l' x w r' else join2Box l' r'
+    mapKeyMono : (k -> k) -> Box v k -> Box v k
+    mapKeyMono _ BoxLeaf = BoxLeaf
+    mapKeyMono f (BoxNode h l k1 x r) = BoxNode h (mapKeyMono f l) (f k1) x (mapKeyMono f r)
 
+||| Shifts every key of `Box v k` by `d` and scales payloads by `w : c` (zero-pruned).
 public export
-lookupMaxel :
-  {auto ordA : Ord a} -> {auto ordB : Ord b} -> {auto mw : MultisetWeight c} ->
-  {form : MaxelForm a b} -> a -> b -> Maxel c a b form -> c
-lookupMaxel {form = GeneralForm}     x y (MkMaxel m) = lookupPairBox @{ordA} @{ordB} @{mw} x y m
-lookupMaxel {form = SymForm}         x y (MkMaxel m) = lookupHalfBox @{ordA} @{mw} True  False x y m
-lookupMaxel {form = AntisymForm}     x y (MkMaxel m) = lookupHalfBox @{ordA} @{mw} False True  x y m
-lookupMaxel {form = DiagAntisymForm} x y (MkMaxel m) = lookupHalfBox @{ordA} @{mw} True  True  x y m
+shiftScaledBox : Ord k => MonoidCoord k => MultisetLinear c v =>
+                 k -> c -> Box v k -> Box v k
+shiftScaledBox d w m = if isZero w then BoxLeaf else shiftKeysBox d (scaleBox w m)
 
-public export
-updateMaxelEdge :
-  {auto ordA : Ord a} -> {auto ordB : Ord b} -> {auto mw : MultisetWeight c} ->
-  {form : MaxelForm a b} -> Bool -> a -> b -> c -> Maxel c a b form -> Maxel c a b form
-updateMaxelEdge {form = GeneralForm}     False x y w (MkMaxel m) = MkMaxel (setPairBox @{ordA} @{ordB} @{mw} x y w m)
-updateMaxelEdge {form = GeneralForm}     True  x y w (MkMaxel m) = MkMaxel (addAtPairBox @{ordA} @{ordB} @{mw} x y w m)
-updateMaxelEdge {form = SymForm}         isAdd x y w (MkMaxel m) = MkMaxel (updateHalfBox @{ordA} @{mw} isAdd True  False x y w m)
-updateMaxelEdge {form = AntisymForm}     isAdd x y w (MkMaxel m) = MkMaxel (updateHalfBox @{ordA} @{mw} isAdd False True  x y w m)
-updateMaxelEdge {form = DiagAntisymForm} isAdd x y w (MkMaxel m) = MkMaxel (updateHalfBox @{ordA} @{mw} isAdd True  True  x y w m)
 
-public export
-setMaxelEdge :
-  {auto ordA : Ord a} -> {auto ordB : Ord b} -> {auto mw : MultisetWeight c} ->
-  {form : MaxelForm a b} -> a -> b -> c -> Maxel c a b form -> Maxel c a b form
-setMaxelEdge = updateMaxelEdge @{ordA} @{ordB} @{mw} {form} False
-
-public export
-addAtMaxelEdge :
-  {auto ordA : Ord a} -> {auto ordB : Ord b} -> {auto mw : MultisetWeight c} ->
-  {form : MaxelForm a b} -> a -> b -> c -> Maxel c a b form -> Maxel c a b form
-addAtMaxelEdge = updateMaxelEdge @{ordA} @{ordB} @{mw} {form} True
-
-public export
-singletonMaxelEdge :
-  {auto ordA : Ord a} -> {auto ordB : Ord b} -> {auto mw : MultisetWeight c} ->
-  {form : MaxelForm a b} -> a -> b -> c -> Maxel c a b form
-singletonMaxelEdge x y w = setMaxelEdge @{ordA} @{ordB} @{mw} {form} x y w emptyMaxel
-
-||| Constructs a `Maxel c a b form` from a list of `(row, col, weight)` entries, accumulating duplicates and pruning zeros.
-public export
-fromListMaxel :
-  {auto ordA : Ord a} -> {auto ordB : Ord b} -> {auto mw : MultisetWeight c} ->
-  {form : MaxelForm a b} -> List (a, b, c) -> Maxel c a b form
-fromListMaxel = foldl (\acc, (x, y, w) => addAtMaxelEdge @{ordA} @{ordB} @{mw} {form} x y w acc) emptyMaxel
-
-public export
-transposeDiagAntisymBox : Ord k => MultisetWeight c => Box c (k, k) -> Box c (k, k)
-transposeDiagAntisymBox BoxLeaf = BoxLeaf
-transposeDiagAntisymBox (BoxNode h l k@(x, y) w r) =
-  BoxNode h (transposeDiagAntisymBox l) k (if x == y then w else negWeight w) (transposeDiagAntisymBox r)
-
-public export
-dotSymHalfBox : Ord k => MultisetWeight c => Box c (k, k) -> Box c (k, k) -> c
-dotSymHalfBox BoxLeaf _ = zeroWeight
-dotSymHalfBox _ BoxLeaf = zeroWeight
-dotSymHalfBox m1 m2 =
-  foldBox (\(x, y), w1, acc =>
-             let prod = mulWeight w1 (lookupPairBox x y m2)
-             in if x == y
-                  then addWeight acc prod
-                  else addWeight acc (addWeight prod prod))
-          zeroWeight
-          m1
-
-public export
-dotMaxelByTag :
-  {auto ordA : Ord a} -> {auto ordB : Ord b} -> {auto mw : MultisetWeight c} ->
-  {0 form : MaxelForm a b} -> MaxelFormTag form -> Maxel c a b form -> Maxel c a b form -> c
-dotMaxelByTag TagGeneral     (MkMaxel m1) (MkMaxel m2) = dotBox m1 m2
-dotMaxelByTag TagSym         (MkMaxel m1) (MkMaxel m2) = dotSymHalfBox @{ordA} @{mw} m1 m2
-dotMaxelByTag TagDiagAntisym (MkMaxel m1) (MkMaxel m2) = dotSymHalfBox @{ordA} @{mw} m1 m2
-dotMaxelByTag TagAntisym     (MkMaxel m1) (MkMaxel m2) =
-  let half = dotKK @{ordA} m1 m2
-  in addWeight half half
-  where
-    dotKK : Ord k => Box c (k, k) -> Box c (k, k) -> c
-    dotKK = dotBox
-
-public export
-transposeMaxel :
-  {auto ordA : Ord a} -> {auto ordB : Ord b} -> MultisetWeight c =>
-  {form : MaxelForm a b} -> Maxel c a b form -> Maxel c b a (transposeMaxelForm form)
-transposeMaxel {form = GeneralForm}     (MkMaxel m) = MkMaxel (transposeBox m)
-transposeMaxel {form = SymForm}         m           = m
-transposeMaxel {form = AntisymForm}     (MkMaxel m) = MkMaxel (negateBox m)
-transposeMaxel {form = DiagAntisymForm} (MkMaxel m) = MkMaxel (transposeDiagAntisymBox @{ordA} m)
-
-public export
-traceMaxel : Eq k => MultisetWeight c => {form : MaxelForm k k} -> Maxel c k k form -> c
-traceMaxel {form = AntisymForm} _           = zeroWeight
-traceMaxel                      (MkMaxel m) = traceBox m
-
-public export
-diagEmbedMaxel : MultisetWeight c => Box c k -> Maxel c k k SymForm
-diagEmbedMaxel b = MkMaxel (diagEmbedBox b)
-
-||| Identity `SymForm` maxel supported on the non-zero keys of `dom` in O(N).
-public export
-idMaxelOn : {0 d : Type} -> MultisetWeight d => MultisetWeight c => Box d k -> Maxel c k k SymForm
-idMaxelOn = diagEmbedMaxel . supportBox
-
-public export
-expandHalfBox : Ord k => MultisetWeight c => Bool -> (c -> c) -> Box c (k, k) -> Box c (k, k)
-expandHalfBox allowDiag oppFn =
-  foldBox (\(x, y), w, acc =>
-             if x == y
-               then if allowDiag then addAtPairBox x x w acc else acc
-               else addAtPairBox y x (oppFn w) (addAtPairBox x y w acc))
-          BoxLeaf
-
-public export
-toGeneralMaxel : Ord k => MultisetWeight c => {form : MaxelForm k k} -> Maxel c k k form -> Maxel c k k GeneralForm
-toGeneralMaxel {form = GeneralForm}     m           = m
-toGeneralMaxel {form = SymForm}         (MkMaxel m) = MkMaxel (expandHalfBox True  id        m)
-toGeneralMaxel {form = AntisymForm}     (MkMaxel m) = MkMaxel (expandHalfBox False negWeight m)
-toGeneralMaxel {form = DiagAntisymForm} (MkMaxel m) = MkMaxel (expandHalfBox True  negWeight m)
-
-||| Polymorphic Kronecker product `[a1, b1] (x) [a2, b2] -> [(a1, a2), (b1, b2)]` via `pairBoxWith`.
-public export
-kroneckerMaxel :
-  (Ord a1, Ord b1, Ord a2, Ord b2, MultisetWeight c) =>
-  Maxel c a1 b1 GeneralForm ->
-  Maxel c a2 b2 GeneralForm ->
-  Maxel c (a1, a2) (b1, b2) GeneralForm
-kroneckerMaxel (MkMaxel m1) (MkMaxel m2) =
-  MkMaxel (pairBoxWith (\(i1, j1), (i2, j2) => ((i1, i2), (j1, j2))) m1 m2)
-
-||| Extracts the upper triangle (`x <= y`) of a square `GeneralForm` `Maxel` as canonical `SymForm` in O(N).
-public export
-toSymMaxel : Ord k => Maxel c k k GeneralForm -> Maxel c k k SymForm
-toSymMaxel (MkMaxel m) = MkMaxel (filterBox (\(x, y) => x <= y) m)
-
-||| Extracts the strict upper triangle (`x < y`) of a square `GeneralForm` `Maxel` as canonical `AntisymForm` in O(N) with zero key comparisons.
-public export
-toAntisymMaxel : Ord k => Maxel c k k GeneralForm -> Maxel c k k AntisymForm
-toAntisymMaxel (MkMaxel m) = MkMaxel (filterBox (\(x, y) => x < y) m)
-
-public export
-hadamardMaxelForm : MaxelForm a b -> MaxelForm a b -> MaxelForm a b
-hadamardMaxelForm GeneralForm     _               = GeneralForm
-hadamardMaxelForm SymForm         GeneralForm     = GeneralForm
-hadamardMaxelForm AntisymForm     GeneralForm     = GeneralForm
-hadamardMaxelForm DiagAntisymForm GeneralForm     = GeneralForm
-hadamardMaxelForm SymForm         SymForm         = SymForm
-hadamardMaxelForm AntisymForm     AntisymForm     = SymForm
-hadamardMaxelForm DiagAntisymForm DiagAntisymForm = SymForm
-hadamardMaxelForm AntisymForm     DiagAntisymForm = SymForm
-hadamardMaxelForm DiagAntisymForm AntisymForm     = SymForm
-hadamardMaxelForm SymForm         AntisymForm     = AntisymForm
-hadamardMaxelForm AntisymForm     SymForm         = AntisymForm
-hadamardMaxelForm SymForm         DiagAntisymForm = DiagAntisymForm
-hadamardMaxelForm DiagAntisymForm SymForm         = DiagAntisymForm
-
-public export
-hadamardMaxelByTag :
-  {auto ordA : Ord a} -> {auto ordB : Ord b} -> {auto mw : MultisetWeight c} ->
-  {0 f1, f2 : MaxelForm a b} ->
-  MaxelFormTag f1 -> MaxelFormTag f2 ->
-  Maxel c a b f1 -> Maxel c a b f2 -> Maxel c a b (hadamardMaxelForm f1 f2)
-hadamardMaxelByTag t1 t2 m1 m2 = go @{ordA} @{ordB} t1 t2 m1 m2
-  where
-    hadKK : Ord k => Box c (k, k) -> Box c (k, k) -> Box c (k, k)
-    hadKK = hadamardBox
-
-    toGen : {0 x, y : Type} -> {auto ox : Ord x} -> {auto oy : Ord y} -> {0 g : MaxelForm x y} ->
-            MaxelFormTag g -> Maxel c x y g -> Box c (x, y)
-    toGen TagGeneral     (MkMaxel m) = m
-    toGen TagSym         m = (toGeneralMaxel @{ox} @{mw} {form = SymForm} m).rawMaxelBox
-    toGen TagAntisym     m = (toGeneralMaxel @{ox} @{mw} {form = AntisymForm} m).rawMaxelBox
-    toGen TagDiagAntisym m = (toGeneralMaxel @{ox} @{mw} {form = DiagAntisymForm} m).rawMaxelBox
-
-    go : {0 x, y : Type} -> {auto ox : Ord x} -> {auto oy : Ord y} ->
-         {0 g1, g2 : MaxelForm x y} ->
-         MaxelFormTag g1 -> MaxelFormTag g2 ->
-         Maxel c x y g1 -> Maxel c x y g2 -> Maxel c x y (hadamardMaxelForm g1 g2)
-    go TagGeneral     TagGeneral     (MkMaxel x1) (MkMaxel x2) = MkMaxel (hadamardBox x1 x2)
-    go TagGeneral     t2             (MkMaxel x1) x2           = MkMaxel (hadamardBox x1 (toGen @{ox} @{oy} t2 x2))
-    go t1             TagGeneral     x1           (MkMaxel x2) = MkMaxel (hadamardBox (toGen @{ox} @{oy} t1 x1) x2)
-    go TagSym         TagSym         (MkMaxel x1) (MkMaxel x2) = MkMaxel (hadKK @{ox} x1 x2)
-    go TagAntisym     TagAntisym     (MkMaxel x1) (MkMaxel x2) = MkMaxel (hadKK @{ox} x1 x2)
-    go TagDiagAntisym TagDiagAntisym (MkMaxel x1) (MkMaxel x2) = MkMaxel (hadKK @{ox} x1 x2)
-    go TagAntisym     TagDiagAntisym (MkMaxel x1) (MkMaxel x2) = MkMaxel (hadKK @{ox} x1 x2)
-    go TagDiagAntisym TagAntisym     (MkMaxel x1) (MkMaxel x2) = MkMaxel (hadKK @{ox} x1 x2)
-    go TagSym         TagAntisym     (MkMaxel x1) (MkMaxel x2) = MkMaxel (hadKK @{ox} x1 x2)
-    go TagAntisym     TagSym         (MkMaxel x1) (MkMaxel x2) = MkMaxel (hadKK @{ox} x1 x2)
-    go TagSym         TagDiagAntisym (MkMaxel x1) (MkMaxel x2) = MkMaxel (hadKK @{ox} x1 x2)
-    go TagDiagAntisym TagSym         (MkMaxel x1) (MkMaxel x2) = MkMaxel (hadKK @{ox} x1 x2)
-
-||| O(N) structure-preserving coordinate translation on `Box c (k, k)` when `combine _ s` preserves `Ord k`.
-public export
-shiftPairTreeOne : MonoidCoord k => k -> Box c (k, k) -> Box c (k, k)
-shiftPairTreeOne _ BoxLeaf = BoxLeaf
-shiftPairTreeOne s (BoxNode h l (x, y) w r) =
-  BoxNode h (shiftPairTreeOne s l) (combine x s, combine y s) w (shiftPairTreeOne s r)
-
-||| O(N) order-preserving coordinate translation with scalar weight multiplication and zero-pruning.
-public export
-shiftPairTreeMul : MonoidCoord k => MultisetWeight c => k -> c -> Box c (k, k) -> Box c (k, k)
-shiftPairTreeMul _ _  BoxLeaf = BoxLeaf
-shiftPairTreeMul s w2 (BoxNode _ l (x, y) w1 r) =
-  let l'   = shiftPairTreeMul s w2 l
-      r'   = shiftPairTreeMul s w2 r
-      prod = mulWeight w1 w2
-  in if isZero prod
-       then join2Box l' r'
-       else joinBox l' (combine x s, combine y s) prod r'
-
-public export
-shiftConvolveMaxel :
-  MonoidCoord k => MultisetWeight c =>
-  {form : MaxelForm k k} ->
-  Maxel c k k form ->
-  Box c k ->
-  Maxel c k k form
-shiftConvolveMaxel (MkMaxel BoxLeaf) _ = MkMaxel BoxLeaf
-shiftConvolveMaxel _ BoxLeaf           = MkMaxel BoxLeaf
-shiftConvolveMaxel {k} {form} (MkMaxel m) shiftBox =
-  if isOrderPreserving {k}
-    then MkMaxel $ foldBox (\s, w2, outer =>
-                             if isZero w2
-                               then outer
-                               else let shifted = if w2 == oneWeight
-                                                    then if s == origin then m else shiftPairTreeOne s m
-                                                    else shiftPairTreeMul s w2 m
-                                    in unionBox outer shifted)
-                           BoxLeaf shiftBox
-    else
-      let stepFn : k -> k -> c -> Box c (k, k) -> Box c (k, k)
-          stepFn = case form of
-                     GeneralForm     => \x', y', prod, inner => if isZero prod then inner else addAtPairBox x' y' prod inner
-                     SymForm         => updateHalfBox True True  False
-                     AntisymForm     => updateHalfBox True False True
-                     DiagAntisymForm => updateHalfBox True True  True
-      in MkMaxel $ foldBox (\s, w2, outer =>
-                              let wFn = if w2 == oneWeight then id else (\w1 => mulWeight w1 w2)
-                              in foldBox (\(x, y), w1, inner =>
-                                            stepFn (combine x s) (combine y s) (wFn w1) inner)
-                                         outer m)
-                           BoxLeaf shiftBox
 
 ||| Scales all entries of a `Box BoxInt k` by `num`, divides symmetrically by `den`,
 ||| and prunes magnitudes below `minCut` in a single O(N) pass.
@@ -1216,99 +686,58 @@ public export
 scaleDivPruneBox : (den, minCut : BoxInt) -> Box BoxInt k -> Box BoxInt k
 scaleDivPruneBox = mulDivPruneBox 1
 
+||| Prunes entries of a `Box BoxInt k` whose magnitudes are strictly below `minCut`.
 public export
-pruneMinMaxel : BoxInt -> Maxel BoxInt a b form -> Maxel BoxInt a b form
-pruneMinMaxel minCut (MkMaxel m) = MkMaxel (mulDivPruneBox 1 1 minCut m)
-
-public export
-mulDivPruneMaxel : (num, den, minCut : BoxInt) -> Maxel BoxInt a b form -> Maxel BoxInt a b form
-mulDivPruneMaxel num den minCut (MkMaxel m) = MkMaxel (mulDivPruneBox num den minCut m)
-
-public export
-scaleDivPruneMaxel : (den, minCut : BoxInt) -> Maxel BoxInt a b form -> Maxel BoxInt a b form
-scaleDivPruneMaxel = mulDivPruneMaxel 1
+pruneMinBox : BoxInt -> Box BoxInt k -> Box BoxInt k
+pruneMinBox = mulDivPruneBox 1 1
 
 ------------------------------------------------------------------------
--- 7. STANDARD ALGEBRAIC INSTANCES ON `Box c k`
+-- 7. STANDARD ALGEBRAIC INSTANCES ON `Box v k` (ARBITRARY NESTING)
 ------------------------------------------------------------------------
 
 public export
-Ord k => MultisetWeight c => Semigroup (Box c k) where
+Ord k => ZeroGroup v => ZeroGroup (Box v k) where
+  zeroWeight     = BoxLeaf
+  isZero BoxLeaf = True
+  isZero _       = False
+  addWeight      = unionBox
+  negWeight      = negateBox
+  hadamardWeight = hadamardBox
+
+public export
+Ord k => MultisetLinear c v => MultisetLinear c (Box v k) where
+  isUnitScalar   = isUnitScalar {c} {v}
+  scaleWeight    = scaleBox
+  dotWeight      = dotBox
+
+public export
+Ord k => ZeroGroup v => Semigroup (Box v k) where
   (<+>) = unionBox
 
 public export
-Ord k => MultisetWeight c => Monoid (Box c k) where
+Ord k => ZeroGroup v => Monoid (Box v k) where
   neutral = BoxLeaf
 
 public export
-Ord a => Ord b => MultisetWeight c => Semigroup (Maxel c a b form) where
-  (<+>) (MkMaxel m1) (MkMaxel m2) = MkMaxel (unionBox m1 m2)
-
-public export
-Ord a => Ord b => MultisetWeight c => Monoid (Maxel c a b form) where
-  neutral = emptyMaxel
-
-||| Universal monoidal fold over `Box c k`, lifting each active entry into any `Monoid m`.
-public export
-foldMapBox : Monoid m => (k -> c -> m) -> Box c k -> m
-foldMapBox f = foldBox (\k, w, acc => acc <+> f k w) neutral
-
-||| Universal monoidal fold over stored entries of `Maxel c a b form` into any `Monoid m`.
-public export
-foldMapMaxel : Monoid m => (a -> b -> c -> m) -> Maxel c a b form -> m
-foldMapMaxel f (MkMaxel m) = foldMapBox (\(x, y), w => f x y w) m
-
-||| Symmetric unit-step stencil `sum_{a in axes} ([+stepFn a] + [-stepFn a])` over any `GroupCoord k`.
-public export
-unitStencilBox : GroupCoord k => MultisetWeight c => (a -> k) -> Box d a -> Box c k
-unitStencilBox stepFn =
-  supportBox . foldMapBox (\axKey, _ =>
-    let d = stepFn axKey
-    in singletonBox d (MkBoxInt 1) <+> singletonBox (coordSub origin d) (MkBoxInt 1))
-
-public export
-Ord k => MultisetWeight c => MultisetAlgebra c (Box c k) where
-  zeroM  = BoxLeaf
-  addM   = unionBox
-  negM   = negateBox
-  subM   = subBox
+Ord k => MultisetLinear c v => MultisetWeight c => MultisetAlgebra c (Box v k) where
   scaleM = scaleBox
   dotM   = dotBox
 
 public export
-Ord k => MultisetWeight c => MultisetHadamard (Box c k) (Box c k) (Box c k) where
+Ord k => ZeroGroup v => MultisetHadamard (Box v k) (Box v k) (Box v k) where
   (.*.) = hadamardBox
 
+||| Parent-child nested outer product (`tensorNested`): maps each outer key `a` of `u`
+||| to the inner box `scaleBox (u[a]) w` (pruning zero rows in O(|u| |w|)).
 public export
-Ord a => Ord b => MultisetWeight c => KnownMaxelForm form =>
-MultisetAlgebra c (Maxel c a b form) where
-  zeroM                          = emptyMaxel
-  addM (MkMaxel m1) (MkMaxel m2) = MkMaxel (unionBox m1 m2)
-  negM (MkMaxel m)               = MkMaxel (negateBox m)
-  subM (MkMaxel m1) (MkMaxel m2) = MkMaxel (subBox m1 m2)
-  scaleM s (MkMaxel m)           = MkMaxel (scaleBox s m)
-  dotM                           = dotMaxelByTag maxelFormTag
-
-||| Decides whether the full square expansion of `m` is symmetric (`M^T == M`).
-public export
-isSymMaxel : Ord k => MultisetWeight c => {form : MaxelForm k k} -> Maxel c k k form -> Bool
-isSymMaxel {form = SymForm}         _           = True
-isSymMaxel {form = AntisymForm}     m           = isEmptyMaxel m
-isSymMaxel {form = DiagAntisymForm} (MkMaxel m) = allBox (\(x, y), _ => x == y) m
-isSymMaxel {form = GeneralForm}     m           = transposeMaxel m == m
-
-||| Decides whether the full square expansion of `m` is antisymmetric (`M^T == -M`).
-public export
-isAntisymMaxel : Ord k => MultisetWeight c => {form : MaxelForm k k} -> Maxel c k k form -> Bool
-isAntisymMaxel {form = AntisymForm}     _           = True
-isAntisymMaxel {form = SymForm}         m           = isEmptyMaxel m
-isAntisymMaxel {form = DiagAntisymForm} (MkMaxel m) = allBox (\(x, y), _ => x /= y) m
-isAntisymMaxel {form = GeneralForm}     m           = transposeMaxel m == negM m
+tensorNested : Ord b => MultisetLinear c v => Box c a -> Box v b -> Box (Box v b) a
+tensorNested BoxLeaf _ = BoxLeaf
+tensorNested _ BoxLeaf = BoxLeaf
+tensorNested u w       = mapPruneBox (\alpha => scaleBox alpha w) u
 
 public export
-Ord a => Ord b => MultisetWeight c => KnownMaxelForm f1 => KnownMaxelForm f2 =>
-MultisetHadamard (Maxel c a b f1) (Maxel c a b f2) (Maxel c a b (hadamardMaxelForm f1 f2)) where
-  (.*.) = hadamardMaxelByTag maxelFormTag maxelFormTag
+Ord b => MultisetLinear c v => MultisetOuter (Box c a) (Box v b) (Box (Box v b) a) where
+  (><) = tensorNested
 
 public export
 MonoidCoord k => Num (Box BoxInt k) where
@@ -1321,35 +750,36 @@ MonoidCoord k => Neg (Box BoxInt k) where
   negate = negateBox
   (-) = subBox
 
+||| Universal monoidal fold over `Box v k`, lifting each active entry into any `Monoid m`.
 public export
-Ord k1 => Ord k2 => MultisetWeight c => MultisetOuter (Box c k1) (Box c k2) (Box c (k1, k2)) where
-  (><) = tensorBox
+foldMapBox : Monoid m => (k -> v -> m) -> Box v k -> m
+foldMapBox f = foldBox (\k, w, acc => acc <+> f k w) neutral
 
+||| Symmetric unit-step stencil `sum_{a in axes} ([+stepFn a] + [-stepFn a])` over any `GroupCoord k`.
+public export
+unitStencilBox : GroupCoord k => MultisetWeight c => (a -> k) -> Box d a -> Box c k
+unitStencilBox stepFn =
+  supportBox . foldMapBox (\axKey, _ =>
+    let d = stepFn axKey
+    in singletonBox d (MkBoxInt 1) <+> singletonBox (coordSub origin d) (MkBoxInt 1))
 
 ------------------------------------------------------------------------
 -- CONSTRUCTIVIST CANONICAL AVL/ZERO-PRUNING RECOGNIZER (`recognition-rule.md`)
 ------------------------------------------------------------------------
 
-||| Single-pass canonical invariant checker over `Box c k`:
-||| Validates:
-||| 1. No zero weights (`not (isZero w)`).
-||| 2. Exact cached AVL height (`h == S (max (boxHeight l) (boxHeight r))`).
-||| 3. AVL balance factor (`|hL - hR| <= 1`).
-||| 4. Strict BST key ordering (`maxKey(l) < k < minKey(r)`).
-||| 5. Key predicate `keyOk k` holds on every active node.
-||| Returns `Nothing` if invalid, `Just Nothing` for `BoxLeaf`, or
-||| `Just (Just (minKey, maxKey))` for non-empty valid subtrees.
+||| Single-pass canonical invariant checker over `Box v k`:
+||| Validates zero-pruning, cached height, AVL balance, strict BST key order, and `entryOk k w`.
 public export
-checkBoxBoundsBy : MultisetWeight c => Ord k => (k -> Bool) -> Box c k -> Maybe (Maybe (k, k))
-checkBoxBoundsBy _ BoxLeaf = Just Nothing
-checkBoxBoundsBy keyOk (BoxNode h l k w r) =
-  if isZero w || not (keyOk k) then Nothing
+checkBoxEntryBoundsBy : ZeroGroup v => Ord k => (k -> v -> Bool) -> Box v k -> Maybe (Maybe (k, k))
+checkBoxEntryBoundsBy _ BoxLeaf = Just Nothing
+checkBoxEntryBoundsBy entryOk (BoxNode h l k w r) =
+  if isZero w || not (entryOk k w) then Nothing
   else
     let hl = boxHeight l
         hr = boxHeight r
         expectedH = S (if hl >= hr then hl else hr)
     in if h /= expectedH || hl > hr + 1 || hr > hl + 1 then Nothing
-       else case (checkBoxBoundsBy keyOk l, checkBoxBoundsBy keyOk r) of
+       else case (checkBoxEntryBoundsBy entryOk l, checkBoxEntryBoundsBy entryOk r) of
               (Just optL, Just optR) =>
                 let leftOk  = case optL of Nothing => True; Just (_, lMax) => lMax < k
                     rightOk = case optR of Nothing => True; Just (rMin, _) => k < rMin
@@ -1357,6 +787,11 @@ checkBoxBoundsBy keyOk (BoxNode h l k w r) =
                      then Just (Just (maybe k fst optL, maybe k snd optR))
                      else Nothing
               _ => Nothing
+
+||| Key-only canonical invariant checker over `Box v k`.
+public export
+checkBoxBoundsBy : ZeroGroup v => Ord k => (k -> Bool) -> Box v k -> Maybe (Maybe (k, k))
+checkBoxBoundsBy keyOk = checkBoxEntryBoundsBy (\k, _ => keyOk k)
 
 ||| Total boolean-to-`Dec` witness lift with zero runtime overhead.
 public export
@@ -1380,77 +815,291 @@ toSubsetBy pred x =
     No _    => Nothing
 
 ||| Sterling recognition predicate certifying canonical AVL height, balance,
-||| strict BST key ordering, zero-pruning, and key predicate `keyOk` on `Box c k`.
+||| strict BST key ordering, zero-pruning, and key predicate `keyOk` on `Box v k`.
 public export
-isCanonicalBoxBy : MultisetWeight c => Ord k => (k -> Bool) -> Box c k -> Bool
+isCanonicalBoxBy : ZeroGroup v => Ord k => (k -> Bool) -> Box v k -> Bool
 isCanonicalBoxBy keyOk m = isJust (checkBoxBoundsBy keyOk m)
 
-||| Sterling recognition predicate certifying canonical AVL invariants and zero-pruning on `Box c k`.
+||| Sterling recognition predicate certifying canonical AVL invariants and zero-pruning on `Box v k`.
 public export
-isCanonicalBox : MultisetWeight c => Ord k => Box c k -> Bool
+isCanonicalBox : ZeroGroup v => Ord k => Box v k -> Bool
 isCanonicalBox = isCanonicalBoxBy (\_ => True)
 
-||| Sterling recognition predicate certifying canonical AVL invariants, zero-pruning,
-||| and `form` half-storage (`x <= y` on `SymForm`/`DiagAntisymForm`, `x < y` on `AntisymForm`).
 public export
-isCanonicalMaxel :
-  {auto ordA : Ord a} -> {auto ordB : Ord b} -> {auto mw : MultisetWeight c} ->
-  {form : MaxelForm a b} -> Maxel c a b form -> Bool
-isCanonicalMaxel {form} (MkMaxel m) =
-  case form of
-    GeneralForm     => chk @{ordA} @{ordB} (\_ => True) m
-    SymForm         => chk @{ordA} @{ordA} (\(x, y) => compare @{ordA} x y /= GT) m
-    AntisymForm     => chk @{ordA} @{ordA} (\(x, y) => compare @{ordA} x y == LT) m
-    DiagAntisymForm => chk @{ordA} @{ordA} (\(x, y) => compare @{ordA} x y /= GT) m
-  where
-    chk : {0 x, y : Type} -> {auto ox : Ord x} -> {auto oy : Ord y} -> ((x, y) -> Bool) -> Box c (x, y) -> Bool
-    chk = isCanonicalBoxBy
-
-public export
-mergeSplitChannels : MultisetWeight c => k -> c -> (Box c k, Box c k) -> (Box c k, Box c k) -> (Box c k, Box c k)
+mergeSplitChannels : ZeroGroup v => k -> v -> (Box v k, Box v k) -> (Box v k, Box v k) -> (Box v k, Box v k)
 mergeSplitChannels k w (lp, ln) (rp, rn) =
   case compare w zeroWeight of
     GT => (joinBox lp k w rp, join2Box ln rn)
     LT => (join2Box lp rp, joinBox ln k (negWeight w) rn)
     EQ => (join2Box lp rp, join2Box ln rn)
 
-||| Splits a signed `Box c k` into disjoint positive (`M_+`) and negative (`M_-`) channels
+||| Splits a signed `Box v k` into disjoint positive (`M_+`) and negative (`M_-`) channels
 ||| in O(N) time with zero key comparisons, preserving canonical AVL balance.
 public export
-splitBoxChannels : MultisetWeight c => Box c k -> (Box c k, Box c k)
+splitBoxChannels : ZeroGroup v => Box v k -> (Box v k, Box v k)
 splitBoxChannels BoxLeaf             = (BoxLeaf, BoxLeaf)
 splitBoxChannels (BoxNode _ l k w r) = mergeSplitChannels k w (splitBoxChannels l) (splitBoxChannels r)
 
-||| Universal predicate over all non-zero entries of `Maxel c a b form`.
-public export
-allMaxel : ((a, b) -> c -> Bool) -> Maxel c a b form -> Bool
-allMaxel p (MkMaxel m) = allBox p m
+------------------------------------------------------------------------
+-- 8. DERIVED PARENT-CHILD NESTED BOX ALGEBRA (`Box (Box v b) a`)
+------------------------------------------------------------------------
 
-||| Matrix commutator `[A, B] = A * B - B * A`.
+||| Two-level lookup returning `zeroWeight` if either parent `r` or child `c` is absent.
 public export
-commutatorMaxel : Ord k => MultisetWeight c =>
-                  Maxel c k k GeneralForm -> Maxel c k k GeneralForm -> Maxel c k k GeneralForm
-commutatorMaxel (MkMaxel a) (MkMaxel b) = MkMaxel (subBox (composeBox a b) (composeBox b a))
+lookupNestedBox : Ord a => Ord b => ZeroGroup v => a -> b -> Box (Box v b) a -> v
+lookupNestedBox r c m = lookupBox c (lookupBox r m)
 
-||| Matrix anticommutator `{A, B} = A * B + B * A`.
+||| Two-level zero-pruning overwrite updating `m[r][c] := w` and removing empty rows automatically.
 public export
-anticommuteMaxel : Ord k => MultisetWeight c =>
-                   Maxel c k k GeneralForm -> Maxel c k k GeneralForm -> Maxel c k k GeneralForm
-anticommuteMaxel (MkMaxel a) (MkMaxel b) = MkMaxel (unionBox (composeBox a b) (composeBox b a))
+setNestedBox : Ord a => Ord b => ZeroGroup v => a -> b -> v -> Box (Box v b) a -> Box (Box v b) a
+setNestedBox r c w m = setBox r (setBox c w (lookupBox r m)) m
 
-||| Single-pass partition of `Maxel c k k form` into diagonal (`M_diag`) and off-diagonal (`M_off`) sectors.
+||| Two-level zero-pruning accumulation adding `w` onto `m[r][c]`.
 public export
-partitionDiagOffMaxel : Eq k => Maxel c k k form -> (Maxel c k k form, Maxel c k k form)
-partitionDiagOffMaxel (MkMaxel m) =
-  let (dB, oB) = partitionBox (\(x, y) => x == y) m
-  in (MkMaxel dB, MkMaxel oB)
+addAtNestedBox : Ord a => Ord b => ZeroGroup v => a -> b -> v -> Box (Box v b) a -> Box (Box v b) a
+addAtNestedBox r c w m = addAtKeyBox r (singletonBox c w) m
 
-||| Ordered `composeMaxel` fold along a path `u -> vs -> vEnd`.
+||| Zero-pruned single-entry nested `Box (Box v b) a`.
 public export
-composePathMaxel : Ord a => MultisetWeight c =>
-                   (k -> k -> Maxel c a a GeneralForm) ->
-                   k -> List k -> k -> Maxel c a a GeneralForm
-composePathMaxel linkAt u []        vEnd = linkAt u vEnd
-composePathMaxel linkAt u (v :: vs) vEnd =
-  composeMaxel (linkAt u v) (composePathMaxel linkAt v vs vEnd)
+singletonNestedBox : Ord a => Ord b => ZeroGroup v => a -> b -> v -> Box (Box v b) a
+singletonNestedBox r c w = singletonBox r (singletonBox c w)
+
+||| Builds a nested `Box (Box v b) a` from `(row, col, weight)` triples, accumulating duplicates.
+public export
+fromListNestedBox : Ord a => Ord b => ZeroGroup v => List (a, b, v) -> Box (Box v b) a
+fromListNestedBox = foldl (\acc, (r, c, w) => addAtNestedBox r c w acc) BoxLeaf
+
+||| Total count of active non-zero leaf entries in a nested `Box (Box v b) a`.
+public export
+nestedNodeCount : ZeroGroup v => Box (Box v b) a -> Nat
+nestedNodeCount = foldBox (\_, row, acc => acc + treeSizeNonZero row) 0
+
+||| Total L1 magnitude sum across a scalar-valued nested `Box (Box c b) a`.
+public export
+totalL1Nested : MultisetWeight c => Box (Box c b) a -> Nat
+totalL1Nested = foldBox (\_, row, acc => acc + totalL1Box row) 0
+
+||| In-order two-level fold over all active `(row, col, payload)` triples.
+public export
+foldNestedBox : (a -> b -> v -> acc -> acc) -> acc -> Box (Box v b) a -> acc
+foldNestedBox f acc = foldBox (\r, row, a1 => foldBox (\c, w, a2 => f r c w a2) a1 row) acc
+
+||| Monoidal fold over all active `(row, col, payload)` triples of a nested `Box`.
+public export
+foldMapNestedBox : Monoid m => (a -> b -> v -> m) -> Box (Box v b) a -> m
+foldMapNestedBox f = foldMapBox (\r, row => foldMapBox (f r) row)
+
+||| Universal predicate over all active `(row, col, payload)` entries.
+public export
+allNestedBox : (a -> b -> v -> Bool) -> Box (Box v b) a -> Bool
+allNestedBox p = allBox (\r, row => allBox (p r) row)
+
+||| Retains `(r, c)` entries of a nested `Box (Box v b) a` whose coordinates are active in `mask`.
+public export
+maskByNestedBox : Ord a => Ord b => ZeroGroup v => ZeroGroup u =>
+                  Box (Box v b) a -> Box (Box u b) a -> Box (Box v b) a
+maskByNestedBox BoxLeaf _ = BoxLeaf
+maskByNestedBox _ BoxLeaf = BoxLeaf
+maskByNestedBox t@(BoxNode ht _ _ _ _) mask@(BoxNode hm _ _ _ _) =
+  if ht <= hm
+    then mapPruneWithKeyBox (\r, row => maskByBox row (lookupBox r mask)) t
+    else mapPruneWithKeyBox (\r, mRow => maskByBox (lookupBox r t) mRow) mask
+
+||| Right linear action `(M v)_r = dotBox M[r] v` over any `MultisetLinear c u` column space.
+public export
+actNestedR : Ord b => MultisetLinear c u => Box (Box u b) a -> Box u b -> Box c a
+actNestedR _ BoxLeaf = BoxLeaf
+actNestedR m v       = mapPruneBox (\row => dotBox row v) m
+
+||| Right index contraction summing out child keys `b` (`Box (Box v b) a -> Box v a`).
+public export
+contractRNested : ZeroGroup v => Box (Box v b) a -> Box v a
+contractRNested = mapPruneBox totalMassBox
+
+||| Left index contraction summing out parent keys `a` (`Box (Box v b) a -> Box v b`).
+public export
+contractLNested : Ord b => ZeroGroup v => Box (Box v b) a -> Box v b
+contractLNested = foldBox (\_, row, acc => unionBox acc row) BoxLeaf
+
+||| Swaps parent `a` and child `b` indices (`Box (Box v b) a -> Box (Box v a) b`).
+public export
+transposeNested : Ord a => Ord b => ZeroGroup v => Box (Box v b) a -> Box (Box v a) b
+transposeNested = foldNestedBox (\r, c, w, acc => addAtNestedBox c r w acc) BoxLeaf
+
+||| Non-commutative matrix composition via parent-child nesting (`[a][b] * [b][d] -> [a][d]`).
+public export
+composeNested : Ord b => Ord d => MultisetLinear c v =>
+                Box (Box c b) a -> Box (Box v d) b -> Box (Box v d) a
+composeNested BoxLeaf _ = BoxLeaf
+composeNested _ BoxLeaf = BoxLeaf
+composeNested m n =
+  mapPruneBox (\rowM =>
+    foldBox (\k, w, acc =>
+               case lookupBox k n of
+                 BoxLeaf => acc
+                 rowN@(BoxNode hr _ _ _ _) =>
+                   case acc of
+                     BoxLeaf => scaleBox w rowN
+                     _       => if hr <= 3
+                                  then foldBox (\c, w2, rowAcc => addAtKeyBox c (scaleWeight w w2) rowAcc) acc rowN
+                                  else unionBox acc (scaleBox w rowN))
+            BoxLeaf rowM)
+    m
+
+||| Extracts the coincidence diagonal `m[k][k]` into `Box v k` in a single pass.
+public export
+diagNested : Ord k => ZeroGroup v => Box (Box v k) k -> Box v k
+diagNested = mapPruneWithKeyBox (\k, row => lookupBox k row)
+
+||| Embeds a 1D `Box v k` onto the coincidence diagonal of `Box (Box v k) k`.
+public export
+diagEmbedNested : Ord k => ZeroGroup v => Box v k -> Box (Box v k) k
+diagEmbedNested = mapPruneWithKeyBox (\k, w => singletonBox k w)
+
+||| Strips the coincidence diagonal `(k, k)` from `Box (Box v k) k` in a single pass.
+public export
+offDiagNested : Ord k => ZeroGroup v => Box (Box v k) k -> Box (Box v k) k
+offDiagNested = mapPruneWithKeyBox (\k, row => deleteBox k row)
+
+||| Retains only the coincidence diagonal sector `M_diag` inside `Box (Box v k) k`.
+public export
+diagSectorNested : Ord k => ZeroGroup v => Box (Box v k) k -> Box (Box v k) k
+diagSectorNested = mapPruneWithKeyBox (\k, row => singletonBox k (lookupBox k row))
+
+||| Single-pass AVL-split partition of `Box (Box v k) k` into `(M_diag, M_off)`.
+public export
+partitionDiagOffNested : Ord k => ZeroGroup v => Box (Box v k) k -> (Box (Box v k) k, Box (Box v k) k)
+partitionDiagOffNested BoxLeaf = (BoxLeaf, BoxLeaf)
+partitionDiagOffNested (BoxNode _ l k row r) =
+  let (ld, lo)       = partitionDiagOffNested l
+      (rd, ro)       = partitionDiagOffNested r
+      (rl, optW, rr) = splitBox k row
+      offRow         = join2Box rl rr
+      diagTree       = case optW of
+                         Nothing => join2Box ld rd
+                         Just w  => if isZero w then join2Box ld rd else joinBox ld k (singletonBox k w) rd
+      offTree        = if isZero offRow then join2Box lo ro else joinBox lo k offRow ro
+  in (diagTree, offTree)
+
+||| Identity nested box supported on the non-zero keys of `dom` in O(N).
+public export
+idNestedOn : {0 u : Type} -> Ord k => ZeroGroup u => MultisetWeight c => Box u k -> Box (Box c k) k
+idNestedOn = diagEmbedNested . supportBox
+
+||| Trace of a square nested `Box (Box v k) k`: sums diagonal payloads `m[k][k]`.
+public export
+traceNested : Ord k => ZeroGroup v => Box (Box v k) k -> v
+traceNested = foldBox (\k, row, acc => addWeight acc (lookupBox k row)) zeroWeight
+
+||| Generalized parent-child Kronecker pairing combining outer and inner coordinates.
+public export
+pairNestedWith : Ord a3 => Ord b3 => MultisetWeight c =>
+                 (a1 -> a2 -> a3) -> (b1 -> b2 -> b3) ->
+                 Box (Box c b1) a1 -> Box (Box c b2) a2 -> Box (Box c b3) a3
+pairNestedWith _ _ BoxLeaf _ = BoxLeaf
+pairNestedWith _ _ _ BoxLeaf = BoxLeaf
+pairNestedWith fa fb m1 m2 =
+  foldBox (\r1, row1, acc =>
+             foldBox (\r2, row2, acc2 =>
+                        let blk = pairBoxWith fb row1 row2
+                        in if isZero blk then acc2 else addAtKeyBox (fa r1 r2) blk acc2)
+                     acc m2)
+          BoxLeaf m1
+
+||| Kronecker tensor product `[a1][b1] (x) [a2][b2] -> [(a1, a2)][(b1, b2)]`.
+public export
+kroneckerNested : Ord a1 => Ord a2 => Ord b1 => Ord b2 => MultisetWeight c =>
+                  Box (Box c b1) a1 -> Box (Box c b2) a2 -> Box (Box c (b1, b2)) (a1, a2)
+kroneckerNested = pairNestedWith (,) (,)
+
+||| Nested matrix commutator `[A, B] = A * B - B * A`.
+public export
+commutatorNested : Ord k => MultisetLinear c c => Box (Box c k) k -> Box (Box c k) k -> Box (Box c k) k
+commutatorNested a b = subBox (composeNested a b) (composeNested b a)
+
+||| Nested matrix anticommutator `{A, B} = A * B + B * A`.
+public export
+anticommuteNested : Ord k => MultisetLinear c c => Box (Box c k) k -> Box (Box c k) k -> Box (Box c k) k
+anticommuteNested a b = unionBox (composeNested a b) (composeNested b a)
+
+||| Ordered `composeNested` fold along a path `u -> vs -> vEnd`.
+public export
+composePathNested : Ord a => MultisetLinear c c =>
+                    (k -> k -> Box (Box c a) a) ->
+                    k -> List k -> k -> Box (Box c a) a
+composePathNested linkAt u []        vEnd = linkAt u vEnd
+composePathNested linkAt u (v :: vs) vEnd =
+  composeNested (linkAt u v) (composePathNested linkAt v vs vEnd)
+
+||| Translates both parent and child keys by every `(d, w)` offset in `stencil` (`O(N)` when order-preserving).
+public export
+shiftConvolveNested : Ord k => MonoidCoord k => MultisetLinear c v =>
+                      Box (Box v k) k -> Box c k -> Box (Box v k) k
+shiftConvolveNested BoxLeaf _ = BoxLeaf
+shiftConvolveNested _ BoxLeaf = BoxLeaf
+shiftConvolveNested m stencil =
+  foldBox (\d, w, acc =>
+             if isZero w then acc
+             else unionBox acc (shiftKeysBox d (mapPruneBox (shiftScaledBox d w) m)))
+          BoxLeaf stencil
+
+||| Applies `mulDivPruneBox` pointwise to every inner row of a nested `Box (Box BoxInt b) a`.
+public export
+mulDivPruneNested : Ord b => (num, den, minCut : BoxInt) -> Box (Box BoxInt b) a -> Box (Box BoxInt b) a
+mulDivPruneNested num den minCut = mapPruneBox (mulDivPruneBox num den minCut)
+
+||| Divides and prunes magnitudes below `minCut` across a nested `Box (Box BoxInt b) a`.
+public export
+scaleDivPruneNested : Ord b => (den, minCut : BoxInt) -> Box (Box BoxInt b) a -> Box (Box BoxInt b) a
+scaleDivPruneNested = mulDivPruneNested 1
+
+||| Prunes leaf magnitudes strictly below `minCut` across a nested `Box (Box BoxInt b) a`.
+public export
+pruneMinNested : Ord b => BoxInt -> Box (Box BoxInt b) a -> Box (Box BoxInt b) a
+pruneMinNested = mulDivPruneNested 1 1
+
+||| Sets a symmetric edge `(u, v) := w` and `(v, u) := w`.
+public export
+setSymEdge : Ord k => ZeroGroup v => k -> k -> v -> Box (Box v k) k -> Box (Box v k) k
+setSymEdge u v w m = if u == v then setNestedBox u u w m else setNestedBox v u w (setNestedBox u v w m)
+
+||| Accumulates a symmetric edge `(u, v) += w` and `(v, u) += w`.
+public export
+addAtSymEdge : Ord k => ZeroGroup v => k -> k -> v -> Box (Box v k) k -> Box (Box v k) k
+addAtSymEdge u v w m = if u == v then addAtNestedBox u u w m else addAtNestedBox v u w (addAtNestedBox u v w m)
+
+||| Builds a symmetric nested `Box (Box v k) k` from `(u, v, w)` entries (mirroring off-diagonal weights).
+public export
+fromListSymNested : Ord k => ZeroGroup v => List (k, k, v) -> Box (Box v k) k
+fromListSymNested = foldl (\acc, (u, v, w) => addAtSymEdge u v w acc) BoxLeaf
+
+||| Sets an antisymmetric edge `(u, v) := w` and `(v, u) := negWeight w` (keeping diagonal if `u == v`).
+public export
+setAntisymEdge : Ord k => ZeroGroup v => k -> k -> v -> Box (Box v k) k -> Box (Box v k) k
+setAntisymEdge u v w m = if u == v then setNestedBox u u w m else setNestedBox v u (negWeight w) (setNestedBox u v w m)
+
+||| Accumulates an antisymmetric edge `(u, v) += w` and `(v, u) -= w`.
+public export
+addAtAntisymEdge : Ord k => ZeroGroup v => k -> k -> v -> Box (Box v k) k -> Box (Box v k) k
+addAtAntisymEdge u v w m = if u == v then addAtNestedBox u u w m else addAtNestedBox v u (negWeight w) (addAtNestedBox u v w m)
+
+||| Builds an antisymmetric nested `Box (Box v k) k` from `(u, v, w)` entries.
+public export
+fromListAntisymNested : Ord k => ZeroGroup v => List (k, k, v) -> Box (Box v k) k
+fromListAntisymNested = foldl (\acc, (u, v, w) => addAtAntisymEdge u v w acc) BoxLeaf
+
+||| Decides whether `m == transposeNested m`.
+public export
+isSymNested : Ord k => ZeroGroup v => Box (Box v k) k -> Bool
+isSymNested m = m == transposeNested m
+
+||| Decides whether `m == negateBox (transposeNested m)`.
+public export
+isAntisymNested : Ord k => ZeroGroup v => Box (Box v k) k -> Bool
+isAntisymNested m = m == negateBox (transposeNested m)
+
+||| Recursive canonical AVL + zero-pruning recognizer for nested `Box (Box v b) a`.
+public export
+isCanonicalNestedBox : Ord a => Ord b => ZeroGroup v => Box (Box v b) a -> Bool
+isCanonicalNestedBox = isJust . checkBoxEntryBoundsBy (\_, row => isCanonicalBox row)
 
