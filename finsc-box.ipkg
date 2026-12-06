@@ -1,6 +1,6 @@
-package FinSc-Box
+package finsc-box
 version = 0.1.0
-authors = "Justin"
+authors = "Justin Kelly"
 brief   = "FinSc-Box: Minimal Nested Box & Hereditary Multiset Algebra Engine"
 
 depends = base >= 0.8.0

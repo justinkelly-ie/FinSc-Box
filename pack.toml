@@ -1,4 +1,4 @@
 [package]
-name = "FinSc-Box"
+name = "finsc-box"
 version = "0.1.0"
-ipkg = "FinSc-Box.ipkg"
+ipkg = "finsc-box.ipkg"

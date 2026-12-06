@@ -1,3 +1,7 @@
+---
+title: FinSc-Box README
+---
+
 # FinSc-Box
 
 **Layer 1 domain-free pure hereditary multiset, nested `Box`, quadratic exchange, and time-horizon freeze-out algebra in total Idris 2.**
@@ -31,8 +35,8 @@ FinSc-Physics (Layer 4: Variational, GaugeSpin, Conservation -> Finite-Science s
 
 ```bash
 cd FinSc-Box
-idris2 --build FinSc-Box.ipkg
-idris2 --install FinSc-Box.ipkg
+idris2 --build finsc-box.ipkg
+idris2 --install finsc-box.ipkg
 ```
 
 ## License
