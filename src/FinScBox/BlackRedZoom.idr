@@ -43,13 +43,13 @@ zoomTime shift m = wrapBox shift * m
 ||| each `-1` Red quantum unwraps `m` one structural level coarser (`unwrapBoxLevel`).
 public export
 zoomSpace : (MultisetWeight c, MultisetWeight d) => (shift : HereditaryMSet c) -> HereditaryMSet d -> HereditaryMSet d
-zoomSpace (MkHMSet b) m0 =
-  foldBox (\_, w, acc =>
-             case compare w zeroWeight of
-               GT => iterateN (weightMagnitude w) wrapBox acc
-               LT => iterateN (weightMagnitude w) unwrapBoxLevel acc
-               EQ => acc)
-          m0 b
+zoomSpace shift m0 =
+  foldHMSet (\_, w, acc =>
+               case compare w zeroWeight of
+                 GT => iterateN (weightMagnitude w) wrapBox acc
+                 LT => iterateN (weightMagnitude w) unwrapBoxLevel acc
+                 EQ => acc)
+            m0 shift
 
 --------------------------------------------------------------------------------
 -- 4. COMPILE-TIME QTT 0 ALGEBRAIC LAWS ON `zoomTime` & `zoomSpace`

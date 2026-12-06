@@ -191,42 +191,27 @@ alterBoxWith cmp mkK f (BoxNode _ l x cur r) =
     LT => balanceBoxNode (alterBoxWith cmp mkK f l) x cur r
     GT => balanceBoxNode l x cur (alterBoxWith cmp mkK f r)
 
-||| Generic zero-allocation key-comparator lookup on `Box v k`, returning `zeroWeight` when absent.
-public export
-lookupWith : ZeroGroup v => (k -> Ordering) -> Box v k -> v
-lookupWith = lookupWithDefault zeroWeight
-
-||| Generic zero-pruning overwrite on `Box v k` using custom comparator `cmp` and lazy key constructor `mkK`.
-public export
-setWith : ZeroGroup v => (k -> Ordering) -> (() -> k) -> v -> Box v k -> Box v k
-setWith cmp mkK w = alterBoxWith cmp mkK (\_ => if isZero w then Nothing else Just w)
-
-||| Generic zero-pruning accumulation on `Box v k` using custom comparator `cmp` and lazy key constructor `mkK`.
-public export
-addAtWith : ZeroGroup v => (k -> Ordering) -> (() -> k) -> v -> Box v k -> Box v k
-addAtWith cmp mkK dw m =
-  if isZero dw then m
-  else alterBoxWith cmp mkK
-         (\case
-            Nothing  => Just dw
-            Just cur => let newW = addWeight cur dw in if isZero newW then Nothing else Just newW)
-         m
-
 ||| Looks up a key in `Box v k`, returning `zeroWeight` when absent.
 public export
 lookupBox : Ord k => ZeroGroup v => k -> Box v k -> v
-lookupBox val = lookupWith (compare val)
+lookupBox val = lookupWithDefault zeroWeight (compare val)
 
 ||| Canonical zero-pruning overwrite: sets `val` to `w`, deleting the node
 ||| whenever `isZero w` holds so `BoxLeaf` remains the unique canonical zero.
 public export
 setBox : Ord k => ZeroGroup v => k -> v -> Box v k -> Box v k
-setBox val = setWith (compare val) (\() => val)
+setBox val w = alterBoxWith (compare val) (\() => val) (\_ => if isZero w then Nothing else Just w)
 
 ||| Accumulates `dw` onto `val` (`cur + dw`), pruning on annihilation.
 public export
 addAtKeyBox : Ord k => ZeroGroup v => k -> v -> Box v k -> Box v k
-addAtKeyBox val = addAtWith (compare val) (\() => val)
+addAtKeyBox val dw m =
+  if isZero dw then m
+  else alterBoxWith (compare val) (\() => val)
+         (\case
+            Nothing  => Just dw
+            Just cur => let newW = addWeight cur dw in if isZero newW then Nothing else Just newW)
+         m
 
 ------------------------------------------------------------------------
 -- 4. CONSTRUCTORS & IN-ORDER FOLDING
@@ -771,11 +756,6 @@ checkBoxEntryBoundsBy entryOk (BoxNode h l k w r) =
                      else Nothing
               _ => Nothing
 
-||| Key-only canonical invariant checker over `Box v k`.
-public export
-checkBoxBoundsBy : ZeroGroup v => Ord k => (k -> Bool) -> Box v k -> Maybe (Maybe (k, k))
-checkBoxBoundsBy keyOk = checkBoxEntryBoundsBy (\k, _ => keyOk k)
-
 ||| Total boolean-to-`Dec` witness lift with zero runtime overhead.
 public export
 decideBoolTrue : (cond : Bool) -> Dec (cond = True)
@@ -801,7 +781,7 @@ toSubsetBy pred x =
 ||| strict BST key ordering, zero-pruning, and key predicate `keyOk` on `Box v k`.
 public export
 isCanonicalBoxBy : ZeroGroup v => Ord k => (k -> Bool) -> Box v k -> Bool
-isCanonicalBoxBy keyOk m = isJust (checkBoxBoundsBy keyOk m)
+isCanonicalBoxBy keyOk m = isJust (checkBoxEntryBoundsBy (\k, _ => keyOk k) m)
 
 ||| Sterling recognition predicate certifying canonical AVL invariants and zero-pruning on `Box v k`.
 public export

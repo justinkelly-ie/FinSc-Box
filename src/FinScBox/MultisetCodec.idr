@@ -85,8 +85,7 @@ mutual
               (':' :: rest2) =>
                 case parseBracketWeight fuel (skipSpaces rest2) of
                   Just (w, rest3) =>
-                    let (MkHMSet boxAcc) = acc
-                        nextAcc = MkHMSet (addAtKeyBox keyM w boxAcc)
+                    let nextAcc = addAtKeyHMSet keyM w acc
                     in case skipSpaces rest3 of
                          (',' :: more) => parseEntriesFuel fuel nextAcc more
                          ('}' :: rest4) => Just (nextAcc, rest4)

@@ -329,16 +329,6 @@ extractSignedPair outer1 outer2 inner1 inner2 (MkHMSet b) = do
   b <- extractSignedWrap inner2 rightK
   Just (a, b)
 
-||| Pairwise box convolution parameterized by an inner key-combining operation.
-public export
-convolveWith : MultisetWeight c =>
-               (HereditaryMSet c -> HereditaryMSet c -> HereditaryMSet c) ->
-               HereditaryMSet c ->
-               HereditaryMSet c ->
-               HereditaryMSet c
-convolveWith innerOp (MkHMSet b1) (MkHMSet b2) =
-  MkHMSet (pairBoxWith innerOp b1 b2)
-
 ||| Level-indexed hyper-operation tower (`0 = +`, `1 = *`, `2 = ^`, ...):
 ||| preserves vertical nesting depth while combining sub-multiset keys at `level`.
 public export
@@ -348,7 +338,7 @@ hyperOp : MultisetWeight c =>
           HereditaryMSet c ->
           HereditaryMSet c
 hyperOp Z         = addHMSet
-hyperOp (S level) = convolveWith (hyperOp level)
+hyperOp (S level) = \(MkHMSet b1), (MkHMSet b2) => MkHMSet (pairBoxWith (hyperOp level) b1 b2)
 
 ||| Wildberger Structural Multiplication (`*`):
 ||| Bilinearly combines elements via Level-1 `hyperOp` (`addHMSet` on keys),
@@ -519,38 +509,31 @@ polyLeadTerm (MkHMSet b) =
                        Just (bd, _) => if d >= bd then Just (d, c) else best)
           Nothing b
 
-||| Exact Euclidean polynomial division in `Z[x]` over `PureMultiset` when leading terms divide cleanly:
-||| returns `(quotient, remainder)` satisfying `num == quotient * den + remainder`.
+||| Exact Euclidean polynomial quotient in `Z[x]` over `PureMultiset` when leading terms divide cleanly.
 public export
-divModPolyHMSet : PureMultiset -> PureMultiset -> (PureMultiset, PureMultiset)
-divModPolyHMSet num den =
+divExactPolyHMSet : PureMultiset -> PureMultiset -> PureMultiset
+divExactPolyHMSet num den =
   case (polyLeadTerm num, polyLeadTerm den) of
-    (Nothing, _) => (emptyHMSet, emptyHMSet)
-    (_, Nothing) => (emptyHMSet, num)
-    (Just (dNum, _), Just (dDen, cDen)) =>
-      go (S dNum) dDen cDen emptyHMSet num
+    (Just (dNum, _), Just (dDen, cDen)) => go (S dNum) dDen cDen emptyHMSet num
+    _ => emptyHMSet
   where
-    go : Nat -> Nat -> BoxInt -> PureMultiset -> PureMultiset -> (PureMultiset, PureMultiset)
-    go Z        _    _    qAcc rem = (qAcc, rem)
+    go : Nat -> Nat -> BoxInt -> PureMultiset -> PureMultiset -> PureMultiset
+    go Z        _    _    qAcc _   = qAcc
     go (S remF) dDen cDen qAcc rem =
       case polyLeadTerm rem of
-        Nothing => (qAcc, emptyHMSet)
+        Nothing => qAcc
         Just (dRem, cRem) =>
           if dRem < dDen
-            then (qAcc, rem)
+            then qAcc
             else
               let q = divBox cRem cDen
                   r = modBox cRem cDen
               in if r /= 0 || q == 0
-                   then (qAcc, rem)
+                   then qAcc
                    else
                      let shift = minus dRem dDen
                          term  = singletonHMSet (scalarKeyHMSet (cast shift)) q
                      in go remF dDen cDen (qAcc + term) (rem - term * den)
-
-public export
-divExactPolyHMSet : PureMultiset -> PureMultiset -> PureMultiset
-divExactPolyHMSet num den = fst (divModPolyHMSet num den)
 
 ||| Builds the divisor-factor `Box PureMultiset Nat` mapping each divisor `d | n` to `Psi_d(x)`
 ||| (`gohDivisorBox 0 = BoxLeaf`, `lookupBox n (gohDivisorBox n) = Psi_n(x)`).
