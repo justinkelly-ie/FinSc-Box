@@ -64,10 +64,10 @@ selfBoundOfRecBox : MultisetWeight c => RecBox c -> (AnyGohBound, Nat)
 selfBoundOfRecBox m =
   let treeBound  = powNatNum elementaryPolarityCount (recBoxTreeHeight m)
       stats      = collectSupportStats m
-      cap        = stats.nnz + S stats.maxDeg
+      cap        = suppNnz stats + S (suppMaxDeg stats)
       ySteps     = gohBoundNat cap
       yieldBound = MkGohBound ySteps
-      stepBudget = ySteps + treeBound + stats.nnz
+      stepBudget = ySteps + treeBound + suppNnz stats
   in (MkAnyGohBound cap yieldBound, stepBudget)
   where
     gohBoundNat : Nat -> Nat

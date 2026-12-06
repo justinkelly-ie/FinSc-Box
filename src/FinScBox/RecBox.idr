@@ -71,24 +71,47 @@ mutual
   boxNestedDepth (BoxNode _ l k _ r) =
     max (max (boxNestedDepth l) (boxNestedDepth r)) (recBoxDepth k)
 
-||| Single-pass invariants extracted polymorphically from any `RecBox c`:
-||| - `nnz`       : Support cardinality `chi_Supp(1)` (non-zero entries)
-||| - `totalMass` : Absolute multiplicity magnitude sum via `weightMagnitude`
-||| - `maxDeg`    : Maximum structural degree / nesting height encountered
 public export
-record SupportStats where
-  constructor MkSupportStats
-  nnz       : Nat
-  totalMass : Nat
-  maxDeg    : Nat
+data SupportChannel = SuppNnz | SuppMass | SuppMaxDeg
 
 public export
-Eq SupportStats where
-  a == b = a.nnz == b.nnz && a.totalMass == b.totalMass && a.maxDeg == b.maxDeg
+Eq SupportChannel where
+  SuppNnz    == SuppNnz    = True
+  SuppMass   == SuppMass   = True
+  SuppMaxDeg == SuppMaxDeg = True
+  _          == _          = False
 
 public export
-Show SupportStats where
-  show s = "SupportStats(nnz=" ++ show s.nnz ++ ", mass=" ++ show s.totalMass ++ ", maxDeg=" ++ show s.maxDeg ++ ")"
+Ord SupportChannel where
+  compare SuppNnz    SuppNnz    = EQ
+  compare SuppNnz    _          = LT
+  compare _          SuppNnz    = GT
+  compare SuppMass   SuppMass   = EQ
+  compare SuppMass   SuppMaxDeg = LT
+  compare SuppMaxDeg SuppMass   = GT
+  compare SuppMaxDeg SuppMaxDeg = EQ
+
+public export
+Show SupportChannel where
+  show SuppNnz    = "nnz"
+  show SuppMass   = "mass"
+  show SuppMaxDeg = "maxDeg"
+
+||| Single-pass support invariants keyed over `SupportChannel` (`nnz`, `mass`, `maxDeg`).
+public export
+SupportStats : Type
+SupportStats = Box BoxInt SupportChannel
+
+public export
+suppNnz, suppMass, suppMaxDeg : SupportStats -> Nat
+suppNnz    = boxToNat . lookupBox SuppNnz
+suppMass   = boxToNat . lookupBox SuppMass
+suppMaxDeg = boxToNat . lookupBox SuppMaxDeg
+
+public export
+mkSupportStats : (nnz, mass, maxDeg : Nat) -> SupportStats
+mkSupportStats n m d =
+  setBox SuppNnz (cast n) (setBox SuppMass (cast m) (singletonBox SuppMaxDeg (cast d)))
 
 ||| Polymorphic single-pass AVL fold updating `nnz`, `totalMass`, and `maxDeg` across
 ||| any `MultisetWeight c` carrier (`BoxInt`, `SignedBit`, or `MultisetBit`).
@@ -102,21 +125,19 @@ collectSupportStats (MkRecBox rootB) = collectBox rootB
       foldBox (\(MkRecBox sub), w, acc => max acc (max (weightMagnitude w) (maxWeightInBox rem sub))) 0 box
 
     collectBox : Box c (RecBox c) -> SupportStats
-    collectBox BoxLeaf = MkSupportStats 0 0 0
+    collectBox BoxLeaf = BoxLeaf
     collectBox (BoxNode _ left (MkRecBox innerBox) w right) =
-      let lStats     = collectBox left
-          rStats     = collectBox right
-          absW       = weightMagnitude w
-          childDeg   = case extractScalarKeyRecBox (MkRecBox innerBox) of
-                         Just expW => weightMagnitude expW
-                         Nothing   => case innerBox of
-                                        BoxLeaf => 0
-                                        _       => max (boxHeight innerBox) (maxWeightInBox (boxNestedDepth innerBox) innerBox)
-          selfNnz    = the Nat (if isZero w then 0 else 1)
-          mergedNnz  = lStats.nnz + selfNnz + rStats.nnz
-          mergedMass = lStats.totalMass + absW + rStats.totalMass
-          mergedMax  = max lStats.maxDeg (max childDeg rStats.maxDeg)
-      in MkSupportStats mergedNnz mergedMass mergedMax
+      let lStats    = collectBox left
+          rStats    = collectBox right
+          absW      = weightMagnitude w
+          childDeg  = case extractScalarKeyRecBox (MkRecBox innerBox) of
+                        Just expW => weightMagnitude expW
+                        Nothing   => case innerBox of
+                                       BoxLeaf => 0
+                                       _       => max (boxHeight innerBox) (maxWeightInBox (boxNestedDepth innerBox) innerBox)
+          selfNnz   = the Nat (if isZero w then 0 else 1)
+          mergedMax = max (suppMaxDeg lStats) (max childDeg (suppMaxDeg rStats))
+      in setBox SuppMaxDeg (cast mergedMax) (lStats <+> mkSupportStats selfNnz absW 0 <+> rStats)
 
 -- Incremental left-spine comparison avoiding per-comparison `List` flattening.
 -- Uses lexicographic function order defaulting missing keys to `zeroWeight`,
@@ -214,18 +235,21 @@ public export
 lookupRecBox : MultisetWeight c => RecBox c -> RecBox c -> c
 lookupRecBox k (MkRecBox b) = lookupBox k b
 
-mutual
-  public export
-  showRecBoxFuel : Show c => Nat -> RecBox c -> String
-  showRecBoxFuel _ (MkRecBox BoxLeaf) = "[]"
-  showRecBoxFuel Z _                 = "[...]"
-  showRecBoxFuel (S rem) (MkRecBox b) =
-    "{" ++ go (toAscListBox b) ++ "}"
-    where
-      go : List (RecBox c, c) -> String
-      go []             = ""
-      go [(k, w)]       = showRecBoxFuel rem k ++ ":" ++ show w
-      go ((k, w) :: xs) = showRecBoxFuel rem k ++ ":" ++ show w ++ ", " ++ go xs
+public export
+foldRecBox : (RecBox c -> c -> acc -> acc) -> acc -> RecBox c -> acc
+foldRecBox f acc (MkRecBox b) = foldBox f acc b
+
+public export
+showRecBoxFuel : Show c => Nat -> RecBox c -> String
+showRecBoxFuel _ (MkRecBox BoxLeaf) = "[]"
+showRecBoxFuel Z _                  = "[...]"
+showRecBoxFuel (S rem) m            =
+  "{" ++
+  foldRecBox (\k, w, acc =>
+                let entry = showRecBoxFuel rem k ++ ":" ++ show w
+                in if acc == "" then entry else acc ++ ", " ++ entry)
+             "" m ++
+  "}"
 
 public export
 Show c => Show (RecBox c) where
@@ -271,10 +295,6 @@ setRecBox k w (MkRecBox b) = MkRecBox (setBox k w b)
 public export
 addAtKeyRecBox : MultisetWeight c => RecBox c -> c -> RecBox c -> RecBox c
 addAtKeyRecBox k w (MkRecBox b) = MkRecBox (addAtKeyBox k w b)
-
-public export
-foldRecBox : (RecBox c -> c -> acc -> acc) -> acc -> RecBox c -> acc
-foldRecBox f acc (MkRecBox b) = foldBox f acc b
 
 public export
 foldMapRecBox : Monoid m => (RecBox c -> c -> m) -> RecBox c -> m

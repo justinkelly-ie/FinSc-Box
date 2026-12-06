@@ -222,12 +222,6 @@ public export
 fromListBox : Ord k => ZeroGroup v => List (k, v) -> Box v k
 fromListBox = foldl (\acc, (k, w) => addAtKeyBox k w acc) BoxLeaf
 
-||| Ordered list `[FZ, ..., last]` of all `Fin n` coordinates.
-public export
-finKeys : (n : Nat) -> List (Fin n)
-finKeys Z     = []
-finKeys (S k) = FZ :: map FS (finKeys k)
-
 ||| Constructs a canonical `Box v (Fin n)` by indexing list elements across `0 .. n - 1`.
 public export
 fromSeqBox : {n : Nat} -> ZeroGroup v => List v -> Box v (Fin n)
@@ -245,6 +239,11 @@ tabulateFinBox f = go n id BoxLeaf
     go : (k : Nat) -> (Fin k -> Fin n) -> Box v (Fin n) -> Box v (Fin n)
     go Z     _   acc = acc
     go (S m) inj acc = go m (\x => inj (FS x)) (setBox (inj FZ) (f (inj FZ)) acc)
+
+||| Full unsigned support `Box MultisetBit (Fin n)` over all `0 .. n - 1`.
+public export
+finSupportBox : (n : Nat) -> Box MultisetBit (Fin n)
+finSupportBox n = tabulateFinBox {n} (\_ => OneBit)
 
 ||| Constructs a zero-pruned singleton `Box v k`.
 public export
@@ -266,18 +265,6 @@ foldBoxTreeR : (f : k -> c -> b -> b) -> b -> Box c k -> b
 foldBoxTreeR _ z BoxLeaf = z
 foldBoxTreeR f z (BoxNode _ l k w r) =
   foldBoxTreeR f (f k w (foldBoxTreeR f z r)) l
-
-||| O(N) difference-list right-to-left accumulator materializing sorted pairs.
-public export
-toAscListBoxAcc : Box c k -> List (k, c) -> List (k, c)
-toAscListBoxAcc BoxLeaf acc = acc
-toAscListBoxAcc (BoxNode _ l k w r) acc =
-  toAscListBoxAcc l ((k, w) :: toAscListBoxAcc r acc)
-
-||| Extracts ascending `(key, weight)` pairs from a `Box c k` in O(N).
-public export
-toAscListBox : Box c k -> List (k, c)
-toAscListBox box = toAscListBoxAcc box []
 
 ||| Maps a function over weights in `Box c k`, preserving AVL structure.
 public export
@@ -438,7 +425,13 @@ Ord k => ZeroGroup v => Ord (Box v k) where
 
 public export
 Show k => Show c => Show (Box c k) where
-  show t = "Box(" ++ show (toAscListBox t) ++ ")"
+  show t =
+    "Box([" ++
+    foldBoxTreeR (\k, w, acc =>
+                    let entry = show (k, w)
+                    in if acc == "" then entry else entry ++ ", " ++ acc)
+                 "" t ++
+    "])"
 
 public export
 Foldable (Box c) where
@@ -974,14 +967,17 @@ public export
 anticommuteNested : Ord k => MultisetLinear c c => Box (Box c k) k -> Box (Box c k) k -> Box (Box c k) k
 anticommuteNested a b = unionBox (composeNested a b) (composeNested b a)
 
-||| Ordered `composeNested` fold along a path `u -> vs -> vEnd`.
+||| Ordered `composeNested` product `linkAt (path 0) (path 1) * ... * linkAt (path m) (path (S m))`
+||| along a `(S m)`-step discrete path `path : Fin (S (S m)) -> k`.
 public export
-composePathNested : Ord a => MultisetLinear c c =>
+composePathNested : {m : Nat} -> Ord a => MultisetLinear c c =>
                     (k -> k -> Box (Box c a) a) ->
-                    k -> List k -> k -> Box (Box c a) a
-composePathNested linkAt u []        vEnd = linkAt u vEnd
-composePathNested linkAt u (v :: vs) vEnd =
-  composeNested (linkAt u v) (composePathNested linkAt v vs vEnd)
+                    (Fin (S (S m)) -> k) ->
+                    Box (Box c a) a
+composePathNested {m = Z}   linkAt path = linkAt (path FZ) (path (FS FZ))
+composePathNested {m = S r} linkAt path =
+  composeNested (linkAt (path FZ) (path (FS FZ)))
+                (composePathNested {m = r} linkAt (\i => path (FS i)))
 
 ||| Translates both parent and child keys by every `(d, w)` offset in `stencil` (`O(N)` when order-preserving).
 public export
@@ -1032,39 +1028,42 @@ public export
 pruneMinNested : Ord b => BoxInt -> Box (Box BoxInt b) a -> Box (Box BoxInt b) a
 pruneMinNested = mulDivPruneNested 1 1
 
-mutual
-  public export
-  detRowsCols : Ord k => ZeroGroup v => Num v => Neg v =>
-                List k -> List k -> Box (Box v k) k -> v
-  detRowsCols []        _    _   = fromInteger 1
-  detRowsCols (r :: rs) cols mat =
-    case lookupBox r mat of
-      BoxLeaf => fromInteger 0
-      rowR    => detExpand False [] cols rs rowR mat
-
-  public export
-  detExpand : Ord k => ZeroGroup v => Num v => Neg v =>
-              Bool -> List k -> List k -> List k -> Box v k -> Box (Box v k) k -> v
-  detExpand _   _   []        _  _    _   = fromInteger 0
-  detExpand neg pre (c :: cs) rs rowR mat =
-    let rest = detExpand (not neg) (c :: pre) cs rs rowR mat
-        w    = lookupBox c rowR
-    in if isZero w
-         then rest
-         else let sub  = detRowsCols rs (reverseOnto cs pre) mat
-                  term = w * sub
-              in if neg then rest - term else term + rest
-
-||| Determinant of a finite square matrix nested `Box (Box v k) k` over keys `keys : List k`
-||| (zero-skipping Laplace expansion across arbitrary ring payloads `v`).
 public export
-detOn : Ord k => ZeroGroup v => Num v => Neg v => List k -> Box (Box v k) k -> v
-detOn keys = detRowsCols keys keys
+detRowsCols : Ord k => ZeroGroup v => Num v => Neg v =>
+              Nat -> Box MultisetBit k -> Box MultisetBit k -> Box (Box v k) k -> v
+detRowsCols Z _ _ _ = fromInteger 0
+detRowsCols (S rem) rows cols mat =
+  case extractMinBox rows of
+    Nothing         => fromInteger 1
+    Just (r, _, rs) =>
+      case lookupBox r mat of
+        BoxLeaf => fromInteger 0
+        rowR    =>
+          snd $ foldBox
+            (\c, cw, (neg, acc) =>
+               if isZero cw then (neg, acc)
+               else
+                 let nextNeg = not neg
+                     w       = lookupBox c rowR
+                 in if isZero w
+                      then (nextNeg, acc)
+                      else
+                        let subCols = setBox c EmptyBit cols
+                            term    = w * detRowsCols rem rs subCols mat
+                        in (nextNeg, if neg then acc - term else acc + term))
+            (False, fromInteger 0)
+            cols
+
+||| Determinant of a finite square submatrix nested `Box (Box v k) k` over support `keys : Box MultisetBit k`
+||| (zero-skipping Laplace minor peeling across arbitrary ring payloads `v`).
+public export
+detOn : Ord k => ZeroGroup v => Num v => Neg v => Box MultisetBit k -> Box (Box v k) k -> v
+detOn keys = detRowsCols (S (boxNonZeroCount keys)) keys keys
 
 ||| Determinant of an `n x n` nested `Box (Box v (Fin n)) (Fin n)`.
 public export
 det : {n : Nat} -> ZeroGroup v => Num v => Neg v => Box (Box v (Fin n)) (Fin n) -> v
-det {n} = detOn (finKeys n)
+det {n} = detOn (finSupportBox n)
 
 ||| Sets edge `(u, v) := w` and mirrored `(v, u) := mirror w` (diagonal `(u, u)` set once).
 public export

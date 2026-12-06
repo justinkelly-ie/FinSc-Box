@@ -347,12 +347,14 @@ predZ (PosZ Z)     = ZeroZ
 predZ (PosZ (S k)) = PosZ k
 predZ (NegZ k)     = NegZ (S k)
 
+public export
 0 succPredInv : (z : SignedCoord) -> succZ (predZ z) = z
 succPredInv ZeroZ        = Refl
 succPredInv (PosZ Z)     = Refl
 succPredInv (PosZ (S _)) = Refl
 succPredInv (NegZ _)     = Refl
 
+public export
 0 predSuccInv : (z : SignedCoord) -> predZ (succZ z) = z
 predSuccInv ZeroZ        = Refl
 predSuccInv (PosZ _)     = Refl
@@ -367,10 +369,12 @@ subS (S a) Z     = PosZ a
 subS Z     (S b) = NegZ b
 subS (S a) (S b) = subS a b
 
+public export
 0 subSDiag : (k : Nat) -> subS k k = ZeroZ
 subSDiag Z     = Refl
 subSDiag (S k) = subSDiag k
 
+public export
 0 subSSuccL : (a, b : Nat) -> subS (S a) b = succZ (subS a b)
 subSSuccL Z     Z         = Refl
 subSSuccL (S _) Z         = Refl
@@ -378,6 +382,7 @@ subSSuccL Z     (S Z)     = Refl
 subSSuccL Z     (S (S _)) = Refl
 subSSuccL (S a) (S b)     = subSSuccL a b
 
+public export
 0 subSSuccR : (a, b : Nat) -> subS a (S b) = predZ (subS a b)
 subSSuccR Z     Z         = Refl
 subSSuccR Z     (S _)     = Refl
@@ -400,6 +405,7 @@ negSigned ZeroZ    = ZeroZ
 negSigned (PosZ k) = NegZ k
 negSigned (NegZ k) = PosZ k
 
+public export
 0 addSignedSuccL : (x, y : SignedCoord) -> addSigned (succZ x) y = succZ (addSigned x y)
 addSignedSuccL ZeroZ ZeroZ        = Refl
 addSignedSuccL ZeroZ (PosZ _)     = Refl
@@ -417,6 +423,7 @@ addSignedSuccL (NegZ (S a)) (PosZ b) =
   rewrite subSSuccR b a in sym (succPredInv (subS b a))
 addSignedSuccL (NegZ (S _)) (NegZ _) = Refl
 
+public export
 0 addSignedPredL : (x, y : SignedCoord) -> addSigned (predZ x) y = predZ (addSigned x y)
 addSignedPredL x y =
   let h : (addSigned (succZ (predZ x)) y = succZ (addSigned (predZ x) y))
@@ -425,6 +432,7 @@ addSignedPredL x y =
       h' = replace {p = \t => addSigned t y = succZ (addSigned (predZ x) y)} (succPredInv x) h
   in sym (trans (cong predZ h') (predSuccInv (addSigned (predZ x) y)))
 
+public export
 0 assocPos : (k : Nat) -> (y, z : SignedCoord)
         -> addSigned (PosZ k) (addSigned y z) = addSigned (addSigned (PosZ k) y) z
 assocPos Z y z =
@@ -437,6 +445,7 @@ assocPos (S k) y z =
   rewrite addSignedSuccL (addSigned (PosZ k) y) z in
   cong succZ (assocPos k y z)
 
+public export
 0 assocNeg : (k : Nat) -> (y, z : SignedCoord)
         -> addSigned (NegZ k) (addSigned y z) = addSigned (addSigned (NegZ k) y) z
 assocNeg Z y z =
@@ -449,12 +458,14 @@ assocNeg (S k) y z =
   rewrite addSignedPredL (addSigned (NegZ k) y) z in
   cong predZ (assocNeg k y z)
 
+public export
 0 addSignedAssoc : (x, y, z : SignedCoord)
               -> addSigned x (addSigned y z) = addSigned (addSigned x y) z
 addSignedAssoc ZeroZ    _ _ = Refl
 addSignedAssoc (PosZ k) y z = assocPos k y z
 addSignedAssoc (NegZ k) y z = assocNeg k y z
 
+public export
 0 addSignedInvLaw : (x : SignedCoord) -> addSigned x (negSigned x) = ZeroZ
 addSignedInvLaw ZeroZ    = Refl
 addSignedInvLaw (PosZ k) = subSDiag k
@@ -603,6 +614,7 @@ negSpace : Space n -> Space n
 negSpace []        = []
 negSpace (x :: xs) = negSigned x :: negSpace xs
 
+public export
 0 addSpaceAssoc : (a, b, c : Space n) -> addSpace a (addSpace b c) = addSpace (addSpace a b) c
 addSpaceAssoc []        []        []        = Refl
 addSpaceAssoc (x :: xs) (y :: ys) (z :: zs) =
@@ -610,6 +622,7 @@ addSpaceAssoc (x :: xs) (y :: ys) (z :: zs) =
   rewrite addSpaceAssoc xs ys zs in
   Refl
 
+public export
 0 addSpaceInvLaw : {n : Nat} -> (a : Space n) -> addSpace a (negSpace a) = zeroSpace n
 addSpaceInvLaw {n = Z}   []        = Refl
 addSpaceInvLaw {n = S k} (x :: xs) =

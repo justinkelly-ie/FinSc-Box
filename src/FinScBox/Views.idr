@@ -59,68 +59,89 @@ viewAsAntiBox m@(MkRecBox tree) = antiBoxLoop (S (boxNodeCount tree)) m
 -- 2. DUAL-CHANNEL VIEW (DISJOINT POSITIVE & NEGATIVE CHANNELS)
 ------------------------------------------------------------------------
 
-||| Splits a signed `RecBox c` into two disjoint positive-magnitude channels.
+||| Splits a signed `RecBox c` into two disjoint positive-magnitude channels (`PosBit`, `NegBit`).
+||| Inherits `Eq`, `Ord`, `Show`, `Semigroup`, `Monoid`, `ZeroGroup`, and `MultisetAlgebra c`.
 public export
-record DualChannelView (c : Type) where
-  constructor MkDualChannels
-  posChannel : RecBox c
-  negChannel : RecBox c
+DualChannelView : (c : Type) -> Type
+DualChannelView c = Box (RecBox c) SignedBit
 
 public export
-MultisetWeight c => Eq (DualChannelView c) where
-  a == b = a.posChannel == b.posChannel && a.negChannel == b.negChannel
-
-public export
-Show c => Show (DualChannelView c) where
-  show d = "DualChannels(+=" ++ show d.posChannel ++ ", -=" ++ show d.negChannel ++ ")"
+posChannel, negChannel : MultisetWeight c => DualChannelView c -> RecBox c
+posChannel = lookupBox PosBit
+negChannel = lookupBox NegBit
 
 public export
 disjointDualSupports : MultisetWeight c => DualChannelView c -> Bool
-disjointDualSupports (MkDualChannels (MkRecBox p) (MkRecBox n)) = disjointBox p n
+disjointDualSupports d =
+  let MkRecBox p = posChannel d
+      MkRecBox n = negChannel d
+  in disjointBox p n
 
-||| Sterling recognition predicate verifying canonical AVL trees and disjoint `(+/-)` supports.
+||| Sterling recognition predicate verifying canonical AVL trees, absent `ZeroBit`, and disjoint `(+/-)` supports.
 public export
 isCanonicalDualChannels : MultisetWeight c => DualChannelView c -> Bool
 isCanonicalDualChannels d =
-  isCanonicalRecBox d.posChannel && isCanonicalRecBox d.negChannel && disjointDualSupports d
+  isJust (checkBoxEntryBoundsBy (\_, v => isCanonicalRecBox v) d) &&
+  isEmptyRecBox (lookupBox ZeroBit d) &&
+  disjointDualSupports d
 
-||| Projects a signed multiset into `(M_+, M_-)` using `compare weight zeroWeight`.
+||| Projects a signed multiset into `(PosBit -> M_+, NegBit -> M_-)` using `splitBoxChannels`.
 public export
 splitChannels : MultisetWeight c => RecBox c -> DualChannelView c
 splitChannels (MkRecBox box) =
   let (pBox, nBox) = splitBoxChannels box
-  in MkDualChannels (MkRecBox pBox) (MkRecBox nBox)
+  in setBox PosBit (MkRecBox pBox) (singletonBox NegBit (MkRecBox nBox))
 
 ||| Recombines `(M_+, M_-)` via `subRecBox`, annihilating any overlapping keys.
 public export
 interactChannels : MultisetWeight c => DualChannelView c -> RecBox c
-interactChannels (MkDualChannels posM negM) = subRecBox posM negM
+interactChannels d = subRecBox (posChannel d) (negChannel d)
 
 ------------------------------------------------------------------------
 -- 3. STREAMING PEEL-WORK REDUCTIONS (`Time = Peeling Work`)
 ------------------------------------------------------------------------
 
-||| Work executed by streaming quantum-by-quantum reduction over a multiset:
-||| - `workSteps`     : Quantum-peeling steps (`PopBlackBox`/`PopRedBox` across nesting levels)
-||| - `annihilations` : Paired opposite quanta cancelled (`[+1, -1] = []`)
-||| - `residualL1`    : Remaining L1 magnitude after zero-pruning
 public export
-record StreamWorkReport where
-  constructor MkStreamWorkReport
-  workSteps     : Nat
-  annihilations : Nat
-  residualL1    : Nat
+data WorkChannel = WorkSteps | WorkAnnih | WorkResL1
 
 public export
-Eq StreamWorkReport where
-  a == b = a.workSteps == b.workSteps && a.annihilations == b.annihilations && a.residualL1 == b.residualL1
+Eq WorkChannel where
+  WorkSteps == WorkSteps = True
+  WorkAnnih == WorkAnnih = True
+  WorkResL1 == WorkResL1 = True
+  _         == _         = False
 
 public export
-Show StreamWorkReport where
-  show w =
-    "StreamWork(steps=" ++ show w.workSteps ++
-    ", annih=" ++ show w.annihilations ++
-    ", L1=" ++ show w.residualL1 ++ ")"
+Ord WorkChannel where
+  compare WorkSteps WorkSteps = EQ
+  compare WorkSteps _         = LT
+  compare _         WorkSteps = GT
+  compare WorkAnnih WorkAnnih = EQ
+  compare WorkAnnih WorkResL1 = LT
+  compare WorkResL1 WorkAnnih = GT
+  compare WorkResL1 WorkResL1 = EQ
+
+public export
+Show WorkChannel where
+  show WorkSteps = "steps"
+  show WorkAnnih = "annih"
+  show WorkResL1 = "L1"
+
+||| Streaming quantum-peeling work summary keyed over `WorkChannel`.
+public export
+StreamWorkReport : Type
+StreamWorkReport = Box BoxInt WorkChannel
+
+public export
+swWorkSteps, swAnnihilations, swResidualL1 : StreamWorkReport -> Nat
+swWorkSteps     = boxToNat . lookupBox WorkSteps
+swAnnihilations = boxToNat . lookupBox WorkAnnih
+swResidualL1    = boxToNat . lookupBox WorkResL1
+
+public export
+mkStreamWorkReport : (steps, annih, resL1 : Nat) -> StreamWorkReport
+mkStreamWorkReport s a l =
+  setBox WorkSteps (cast s) (setBox WorkAnnih (cast a) (singletonBox WorkResL1 (cast l)))
 
 ||| Exact `O(tree-size)` structural peel-step counter over `RecBox c`.
 public export
@@ -139,8 +160,8 @@ fastPeelWorkRecBox m = fastPeelWorkLoop (recBoxDepth m) m
 ||| Empty vacuum `[]` requires strictly `0` work steps.
 public export
 streamPeelWorkRecBox : MultisetWeight c => RecBox c -> StreamWorkReport
-streamPeelWorkRecBox (MkRecBox BoxLeaf) = MkStreamWorkReport 0 0 0
-streamPeelWorkRecBox m                 = MkStreamWorkReport (fastPeelWorkRecBox m) 0 (totalL1RecBox m)
+streamPeelWorkRecBox (MkRecBox BoxLeaf) = BoxLeaf
+streamPeelWorkRecBox m                  = mkStreamWorkReport (fastPeelWorkRecBox m) 0 (totalL1RecBox m)
 
 ||| Merges two `RecBox c` operands via `unionRecBox`, recording
 ||| total peeling work steps and annihilated Black/Red pairs (`[+1, -1] = []`).
@@ -150,10 +171,9 @@ streamMergeWorkRecBox : MultisetWeight c =>
                        RecBox c ->
                        (RecBox c, StreamWorkReport)
 streamMergeWorkRecBox a b =
-  let rA     = streamPeelWorkRecBox a
-      rB     = streamPeelWorkRecBox b
+  let rSum   = streamPeelWorkRecBox a <+> streamPeelWorkRecBox b
       merged = unionRecBox a b
-      rM     = streamPeelWorkRecBox merged
-      rawL1  = rA.residualL1 + rB.residualL1
-      diff   = if rawL1 >= rM.residualL1 then minus rawL1 rM.residualL1 else 0
-  in (merged, MkStreamWorkReport (rA.workSteps + rB.workSteps) (half diff) rM.residualL1)
+      resM   = totalL1RecBox merged
+      rawL1  = swResidualL1 rSum
+      annih  = half (minus rawL1 resM)
+  in (merged, setBox WorkAnnih (cast annih) (setBox WorkResL1 (cast resM) rSum))
