@@ -140,7 +140,7 @@ fastPeelWorkHMSet m = fastPeelWorkLoop (hmDepth m) m
 public export
 streamPeelWorkHMSet : MultisetWeight c => HereditaryMSet c -> StreamWorkReport
 streamPeelWorkHMSet (MkHMSet BoxLeaf) = MkStreamWorkReport 0 0 0
-streamPeelWorkHMSet m@(MkHMSet b)     = MkStreamWorkReport (fastPeelWorkHMSet m) 0 (totalL1Box b)
+streamPeelWorkHMSet m                 = MkStreamWorkReport (fastPeelWorkHMSet m) 0 (totalL1HMSet m)
 
 ||| Merges two `HereditaryMSet c` operands via `addHMSet`, recording
 ||| total peeling work steps and annihilated Black/Red pairs (`[+1, -1] = []`).

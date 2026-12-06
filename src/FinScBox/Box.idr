@@ -261,13 +261,6 @@ tabulateFinBox f = go n id BoxLeaf
     go Z     _   acc = acc
     go (S m) inj acc = go m (\x => inj (FS x)) (setBox (inj FZ) (f (inj FZ)) acc)
 
-||| O(log N) rightmost (maximum) key in `Box c k`, or `Nothing` for `BoxLeaf`.
-public export
-maxKeyBox : Box c k -> Maybe k
-maxKeyBox BoxLeaf             = Nothing
-maxKeyBox (BoxNode _ _ k _ BoxLeaf) = Just k
-maxKeyBox (BoxNode _ _ _ _ r) = maxKeyBox r
-
 ||| Constructs a zero-pruned singleton `Box v k`.
 public export
 singletonBox : ZeroGroup v => k -> v -> Box v k
@@ -657,29 +650,6 @@ public export
 mulBoxWith : MonoidCoord k => MultisetWeight c => Box c k -> Box c k -> Box c k
 mulBoxWith = pairBoxWith combine
 
-||| Shifts every key of `Box v k` by `d` (zero-pruned),
-||| using O(N) order-preserving relabeling when `isOrderPreserving {k}` holds.
-public export
-shiftKeysBox : Ord k => MonoidCoord k => ZeroGroup v =>
-               k -> Box v k -> Box v k
-shiftKeysBox _ BoxLeaf = BoxLeaf
-shiftKeysBox d m =
-  if d == origin then m
-  else if isOrderPreserving {k}
-    then mapKeyMono (\k1 => combine k1 d) m
-    else mapBox (\k1 => combine k1 d) m
-  where
-    mapKeyMono : (k -> k) -> Box v k -> Box v k
-    mapKeyMono _ BoxLeaf = BoxLeaf
-    mapKeyMono f (BoxNode h l k1 x r) = BoxNode h (mapKeyMono f l) (f k1) x (mapKeyMono f r)
-
-||| Shifts every key of `Box v k` by `d` and scales payloads by `w : c` (zero-pruned).
-public export
-shiftScaledBox : Ord k => MonoidCoord k => MultisetLinear c v =>
-                 k -> c -> Box v k -> Box v k
-shiftScaledBox d w m = if isZero w then BoxLeaf else shiftKeysBox d (scaleBox w m)
-
-
 
 ||| Scales all entries of a `Box BoxInt k` by `num`, divides symmetrically by `den`,
 ||| and prunes magnitudes below `minCut` in a single O(N) pass.
@@ -838,20 +808,19 @@ public export
 isCanonicalBox : ZeroGroup v => Ord k => Box v k -> Bool
 isCanonicalBox = isCanonicalBoxBy (\_ => True)
 
-public export
-mergeSplitChannels : ZeroGroup v => k -> v -> (Box v k, Box v k) -> (Box v k, Box v k) -> (Box v k, Box v k)
-mergeSplitChannels k w (lp, ln) (rp, rn) =
-  case compare w zeroWeight of
-    GT => (joinBox lp k w rp, join2Box ln rn)
-    LT => (join2Box lp rp, joinBox ln k (negWeight w) rn)
-    EQ => (join2Box lp rp, join2Box ln rn)
-
 ||| Splits a signed `Box v k` into disjoint positive (`M_+`) and negative (`M_-`) channels
 ||| in O(N) time with zero key comparisons, preserving canonical AVL balance.
 public export
 splitBoxChannels : ZeroGroup v => Box v k -> (Box v k, Box v k)
 splitBoxChannels BoxLeaf             = (BoxLeaf, BoxLeaf)
-splitBoxChannels (BoxNode _ l k w r) = mergeSplitChannels k w (splitBoxChannels l) (splitBoxChannels r)
+splitBoxChannels (BoxNode _ l key w r) = mergeSplitChannels key w (splitBoxChannels l) (splitBoxChannels r)
+  where
+    mergeSplitChannels : k -> v -> (Box v k, Box v k) -> (Box v k, Box v k) -> (Box v k, Box v k)
+    mergeSplitChannels k1 w1 (lp, ln) (rp, rn) =
+      case compare w1 zeroWeight of
+        GT => (joinBox lp k1 w1 rp, join2Box ln rn)
+        LT => (join2Box lp rp, joinBox ln k1 (negWeight w1) rn)
+        EQ => (join2Box lp rp, join2Box ln rn)
 
 ------------------------------------------------------------------------
 -- 8. DERIVED PARENT-CHILD NESTED BOX ALGEBRA (`Box (Box v b) a`)
@@ -1043,8 +1012,20 @@ shiftConvolveNested _ BoxLeaf = BoxLeaf
 shiftConvolveNested m stencil =
   foldBox (\d, w, acc =>
              if isZero w then acc
-             else unionBox acc (shiftKeysBox d (mapPruneBox (shiftScaledBox d w) m)))
+             else unionBox acc (shiftKeys d (mapPruneBox (\row => shiftKeys d (scaleBox w row)) m)))
           BoxLeaf stencil
+  where
+    mapKeyMono : {0 u : Type} -> (k -> k) -> Box u k -> Box u k
+    mapKeyMono _ BoxLeaf = BoxLeaf
+    mapKeyMono f (BoxNode h l k1 x r) = BoxNode h (mapKeyMono f l) (f k1) x (mapKeyMono f r)
+
+    shiftKeys : {0 u : Type} -> ZeroGroup u => k -> Box u k -> Box u k
+    shiftKeys _ BoxLeaf = BoxLeaf
+    shiftKeys d b =
+      if d == origin then b
+      else if isOrderPreserving {k}
+        then mapKeyMono (\k1 => combine k1 d) b
+        else mapBox (\k1 => combine k1 d) b
 
 ||| Filters a nested `Box (Box v b) a` by `(rowKey, colKey)` predicate in O(N).
 public export

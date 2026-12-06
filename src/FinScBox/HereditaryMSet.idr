@@ -36,11 +36,6 @@ public export
 extractHMSetSingleton : HereditaryMSet c -> Maybe (HereditaryMSet c, c)
 extractHMSetSingleton (MkHMSet b) = extractBoxSingleton b
 
-||| O(1) in-order extractor for a 2-entry canonical `HereditaryMSet c`.
-public export
-extractHMSetPair : HereditaryMSet c -> Maybe ((HereditaryMSet c, c), (HereditaryMSet c, c))
-extractHMSetPair (MkHMSet b) = extractBoxPair b
-
 ||| O(1) extractor for scalar keys `{ [] : w }`, returning `Just w` or `Nothing`.
 public export
 extractScalarKeyHMSet : HereditaryMSet c -> Maybe c
@@ -221,6 +216,43 @@ partitionHMSet p (MkHMSet b) =
   let (yesB, noB) = partitionBox p b
   in (MkHMSet yesB, MkHMSet noB)
 
+||| Zero-pruning overwrite updating `m[k] := w` inside `HereditaryMSet c`.
+public export
+setHMSet : MultisetWeight c => HereditaryMSet c -> c -> HereditaryMSet c -> HereditaryMSet c
+setHMSet k w (MkHMSet b) = MkHMSet (setBox k w b)
+
+||| O(log N) additive insertion accumulating `m[k] += w` with zero pruning.
+public export
+addAtKeyHMSet : MultisetWeight c => HereditaryMSet c -> c -> HereditaryMSet c -> HereditaryMSet c
+addAtKeyHMSet k w (MkHMSet b) = MkHMSet (addAtKeyBox k w b)
+
+public export
+foldHMSet : (HereditaryMSet c -> c -> acc -> acc) -> acc -> HereditaryMSet c -> acc
+foldHMSet f acc (MkHMSet b) = foldBox f acc b
+
+public export
+foldMapHMSet : Monoid m => (HereditaryMSet c -> c -> m) -> HereditaryMSet c -> m
+foldMapHMSet f (MkHMSet b) = foldMapBox f b
+
+public export
+allHMSet : (HereditaryMSet c -> c -> Bool) -> HereditaryMSet c -> Bool
+allHMSet p (MkHMSet b) = allBox p b
+
+||| Total L1 magnitude sum (`sum |w|`) across top-level entries of `HereditaryMSet c`.
+public export
+totalL1HMSet : MultisetWeight c => HereditaryMSet c -> Nat
+totalL1HMSet (MkHMSet b) = totalL1Box b
+
+||| Top-level AVL node count of `HereditaryMSet c`.
+public export
+hmNodeCount : HereditaryMSet c -> Nat
+hmNodeCount (MkHMSet b) = boxNodeCount b
+
+||| Top-level non-zero entry count of `HereditaryMSet c`.
+public export
+hmNonZeroCount : ZeroGroup c => HereditaryMSet c -> Nat
+hmNonZeroCount (MkHMSet b) = treeSizeNonZero b
+
 ||| Scalar scaling (`scaleM`): scales all top-level multiplicities by `s : c`.
 public export
 scaleHMSet : MultisetWeight c => c -> HereditaryMSet c -> HereditaryMSet c
@@ -288,8 +320,8 @@ extractSignedPair : MultisetWeight c => Eq c =>
                     (outer1, outer2, inner1, inner2 : c) ->
                     HereditaryMSet c ->
                     Maybe (HereditaryMSet c, HereditaryMSet c)
-extractSignedPair outer1 outer2 inner1 inner2 m = do
-  ((k1, c1), (k2, c2)) <- extractHMSetPair m
+extractSignedPair outer1 outer2 inner1 inner2 (MkHMSet b) = do
+  ((k1, c1), (k2, c2)) <- extractBoxPair b
   (leftK, rightK) <- if c1 == outer1 && c2 == outer2 then Just (k1, k2)
                      else if c1 == outer2 && c2 == outer1 then Just (k2, k1)
                      else Nothing
@@ -520,53 +552,65 @@ public export
 divExactPolyHMSet : PureMultiset -> PureMultiset -> PureMultiset
 divExactPolyHMSet num den = fst (divModPolyHMSet num den)
 
+||| Builds the divisor-factor `Box PureMultiset Nat` mapping each divisor `d | n` to `Psi_d(x)`
+||| (`gohDivisorBox 0 = BoxLeaf`, `lookupBox n (gohDivisorBox n) = Psi_n(x)`).
 public export
-dividesNatPos : Nat -> Nat -> Bool
-dividesNatPos Z _ = False
-dividesNatPos d n = go n n
+gohDivisorBox : Nat -> Box PureMultiset Nat
+gohDivisorBox Z = BoxLeaf
+gohDivisorBox n =
+  let tbl = go n 1 BoxLeaf
+  in filterBox (\d => dividesNatPos d n) tbl
   where
-    go : Nat -> Nat -> Bool
-    go _     Z     = True
-    go Z     (S _) = False
-    go (S f) remN  = if remN < d then False else go f (minus remN d)
+    dividesNatPos : Nat -> Nat -> Bool
+    dividesNatPos Z _ = False
+    dividesNatPos d m = remLoop m m
+      where
+        remLoop : Nat -> Nat -> Bool
+        remLoop _     Z     = True
+        remLoop Z     (S _) = False
+        remLoop (S f) remM  = if remM < d then False else remLoop f (minus remM d)
 
-||| Extracts `Psi_d(x)` from the `Nat -> PureMultiset` factor `Box PureMultiset Nat`.
-public export
-lookupGohPsi : Nat -> Box PureMultiset Nat -> PureMultiset
-lookupGohPsi d tbl =
-  let p = lookupBox d tbl
-  in if p == emptyHMSet then 1 else p
+    lookupPsi : Nat -> Box PureMultiset Nat -> PureMultiset
+    lookupPsi d t = let p = lookupBox d t in if p == emptyHMSet then 1 else p
 
-||| Builds the nested factor `Box PureMultiset Nat` (`d -> Psi_d(x)`) for `d = 1..n`
-||| via `Psi_k(x) = Z_k(x) / prod_{d | k, d < k} Psi_d(x)` with zero hardcoded lookup tables.
-public export
-gohPsiBoxUpTo : Nat -> Box PureMultiset Nat
-gohPsiBoxUpTo n = go n 1 BoxLeaf
-  where
     stripDivs : Nat -> Nat -> Nat -> PureMultiset -> Box PureMultiset Nat -> PureMultiset
     stripDivs Z       _ _ cur _   = cur
     stripDivs (S rem) d k cur tbl =
       if d >= k then cur
-      else let nxt = if dividesNatPos d k then divExactPolyHMSet cur (lookupGohPsi d tbl) else cur
+      else let nxt = if dividesNatPos d k then divExactPolyHMSet cur (lookupPsi d tbl) else cur
            in stripDivs rem (S d) k nxt tbl
 
     go : Nat -> Nat -> Box PureMultiset Nat -> Box PureMultiset Nat
     go Z       _ acc = acc
     go (S rem) k acc =
-      let psi  = stripDivs k 1 k (spreadZHMSet k) acc
-          acc1 = setBox k psi acc
-      in go rem (S k) acc1
+      let psi = stripDivs k 1 k (spreadZHMSet k) acc
+      in go rem (S k) (setBox k psi acc)
 
 ||| Computes the `n`-th irreducible Cigler-Herbig spread polynomial factor `Psi_n(x)` for any `n >= 1`
 ||| (`gohPsiFactor 0 = 1`).
 public export
 gohPsiFactor : Nat -> PureMultiset
 gohPsiFactor Z = 1
-gohPsiFactor n = lookupGohPsi n (gohPsiBoxUpTo n)
+gohPsiFactor n =
+  let p = lookupBox n (gohDivisorBox n)
+  in if p == emptyHMSet then 1 else p
+
+||| Multiset `{ Psi_d(x) : 1 | d | n }` of irreducible Cigler-Herbig spread polynomial factors of `Z_n(x)`.
+||| Collapsing with `productHMSet` (`*`) recovers `spreadZHMSet n`; `+`, `-`, `.*.` act directly on factors (zero `List`).
+public export
+gohDivisorFactorsHMSet : Nat -> PureMultiset
+gohDivisorFactorsHMSet n =
+  foldBox (\_, psi, acc => acc <+> wrapBox psi) emptyHMSet (gohDivisorBox n)
 
 public export
 powNatNum : Num a => a -> Nat -> a
 powNatNum = powWith (fromInteger 1) (*)
+
+||| Level-1 multiplicative contraction of a `PureMultiset` of factors `{ p_i : e_i } -> prod_i p_i^(e_i)`
+||| via `*` (`hyperOp 1`), dual to `unwrapBoxLevel` (`{ k_i : w_i } -> sum_i w_i * k_i` via `+` / `hyperOp 0`).
+public export
+productHMSet : PureMultiset -> PureMultiset
+productHMSet = foldHMSet (\p, e, acc => if e > 0 then acc * powNatNum p (boxToNat e) else acc) 1
 
 ||| Polymorphic `PureMultiset` polynomial evaluator:
 ||| - When `a = BoxInt`, evaluates `P(x0)`.
@@ -663,13 +707,6 @@ boundMax Z b         = b
 boundMax a Z         = a
 boundMax (S a) (S b) = S (boundMax a b)
 
-||| Canonical Goh factorisation formula computing exact bound steps natively in `Nat`:
-||| `Bound(S k) = S k + floor(k/2) + elementaryPolarityCount` (e.g. `Bound(210) = 316`).
-public export
-gohBoundNat : Nat -> Nat
-gohBoundNat Z     = S Z
-gohBoundNat (S k) = S k + half k + elementaryPolarityCount
-
 ||| First-class constructivist Goh bound indexed directly by model capacity.
 public export
 record GohBound (0 capacity : Nat) where
@@ -757,6 +794,10 @@ selfBoundOfHMSet (MkHMSet rootBox) =
       yieldBound = MkGohBound ySteps
       stepBudget = ySteps + treeBound + stats.nnz
   in (MkAnyGohBound cap yieldBound, stepBudget)
+  where
+    gohBoundNat : Nat -> Nat
+    gohBoundNat Z     = S Z
+    gohBoundNat (S k) = S k + half k + elementaryPolarityCount
 
 ------------------------------------------------------------------------
 -- 7. TIME HORIZONS OVER THE INTEGER AXIS Z
@@ -839,6 +880,17 @@ record TimeStream (0 t : Time) (a : Type) where
   constructor MkTimeStream
   startTick : Nat
   stepAt    : Nat -> StreamStep a
+
+||| Streams irreducible Cigler-Herbig spread polynomial factors `Psi_d(x)` across ticks `d = 1..n`.
+public export
+streamGohDivisorFactors : (n : Nat) -> TimeStream OpenFuture PureMultiset
+streamGohDivisorFactors n =
+  let divs = gohDivisorBox n
+  in MkTimeStream 1 (\d =>
+       if d == 0 || d > n
+         then StreamDone
+         else let p = lookupBox d divs
+              in if isEmptyHMSet p then StreamSkip else StreamYield p)
 
 ||| Local exact integer Bresenham pacing step with base tick budget `budget > 0`,
 ||| nonnegative local load `load`, and signed pacing balance `bal` (`MkBoxInt 0` at zero load).
