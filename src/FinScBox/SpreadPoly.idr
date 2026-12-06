@@ -24,11 +24,6 @@ polyX = wrapRecBox (scalarKeyRecBox 1)
 ||| 3-term Cigler-Herbig scaled spread polynomial recurrence directly in `(RecBox BoxInt)`:
 |||   `Z_{n+3}(x) = (3 - x) * Z_{n+2}(x) + (x - 3) * Z_{n+1}(x) + Z_n(x)`
 public export
-stepSpreadZ : (RecBox BoxInt) -> (RecBox BoxInt) -> (RecBox BoxInt) -> RecBox BoxInt
-stepSpreadZ zn zn1 zn2 =
-  (3 - polyX) * zn2 + (polyX - 3) * zn1 + zn
-
-public export
 spreadZ : Nat -> RecBox BoxInt
 spreadZ Z               = emptyRecBox
 spreadZ (S Z)           = polyX
@@ -37,7 +32,10 @@ spreadZ (S (S (S Z)))   = 9 * polyX - 6 * polyX * polyX + polyX * polyX * polyX
 spreadZ (S (S (S (S k)))) =
   go k polyX (4 * polyX - polyX * polyX) (9 * polyX - 6 * polyX * polyX + polyX * polyX * polyX)
   where
-    go : Nat -> (RecBox BoxInt) -> (RecBox BoxInt) -> (RecBox BoxInt) -> RecBox BoxInt
+    stepSpreadZ : RecBox BoxInt -> RecBox BoxInt -> RecBox BoxInt -> RecBox BoxInt
+    stepSpreadZ zn zn1 zn2 = (3 - polyX) * zn2 + (polyX - 3) * zn1 + zn
+
+    go : Nat -> RecBox BoxInt -> RecBox BoxInt -> RecBox BoxInt -> RecBox BoxInt
     go Z       zn zn1 zn2 = stepSpreadZ zn zn1 zn2
     go (S rem) zn zn1 zn2 = go rem zn1 zn2 (stepSpreadZ zn zn1 zn2)
 
@@ -49,25 +47,29 @@ polyMonomialDeg m = maybe 0 boxToNat (extractScalarKeyRecBox m)
 ||| Algebraic derivative `d/dx` on univariate `(RecBox BoxInt)` polynomials in `Z[x]`:
 ||| `c * x^0 -> 0`, `c * x^(S d) -> (c * cast (S d)) * x^d`.
 public export
-derivePoly : (RecBox BoxInt) -> RecBox BoxInt
-derivePoly (MkRecBox b) =
-  MkRecBox (foldMapBox (\k, c =>
-                         case polyMonomialDeg k of
-                           Z     => BoxLeaf
-                           S deg => singletonBox (scalarKeyRecBox (cast deg)) (c * cast (S deg)))
-                      b)
+derivePoly : RecBox BoxInt -> RecBox BoxInt
+derivePoly =
+  foldMapRecBox (\k, c =>
+    case polyMonomialDeg k of
+      Z     => emptyRecBox
+      S deg => singletonRecBox (scalarKeyRecBox (cast deg)) (c * cast (S deg)))
 
 ||| Extracts `(leadDeg, leadCoeff)` of a non-zero `(RecBox BoxInt)` polynomial in `Z[x]`.
 public export
-polyLeadTerm : (RecBox BoxInt) -> Maybe (Nat, BoxInt)
-polyLeadTerm (MkRecBox b) =
-  foldBox (\k, c, best =>
-             if boxIsZero c then best
-             else let d = polyMonomialDeg k
-                  in case best of
-                       Nothing      => Just (d, c)
-                       Just (bd, _) => if d >= bd then Just (d, c) else best)
-          Nothing b
+polyLeadTerm : RecBox BoxInt -> Maybe (Nat, BoxInt)
+polyLeadTerm =
+  foldRecBox (\k, c, best =>
+               if boxIsZero c then best
+               else let d = polyMonomialDeg k
+                    in case best of
+                         Nothing      => Just (d, c)
+                         Just (bd, _) => if d >= bd then Just (d, c) else best)
+             Nothing
+
+||| Highest degree `eMax` of a univariate `RecBox BoxInt` polynomial (`0` when empty/constant).
+public export
+polyDegree : RecBox BoxInt -> Nat
+polyDegree = maybe 0 fst . polyLeadTerm
 
 ||| Exact Euclidean polynomial quotient in `Z[x]` over `(RecBox BoxInt)` when leading terms divide cleanly.
 public export

@@ -79,7 +79,7 @@ mutual
     case skipSpaces cs of
       ('}' :: rest) => Just (acc, rest)
       other =>
-        case parseMSetFuel fuel other of
+        case parseRecBoxFuel fuel other of
           Just (keyM, rest1) =>
             case skipSpaces rest1 of
               (':' :: rest2) =>
@@ -95,9 +95,9 @@ mutual
           Nothing => Nothing
 
   public export
-  parseMSetFuel : Nat -> List Char -> Maybe ((RecBox BoxInt), List Char)
-  parseMSetFuel Z _ = Nothing
-  parseMSetFuel (S fuel) cs =
+  parseRecBoxFuel : Nat -> List Char -> Maybe ((RecBox BoxInt), List Char)
+  parseRecBoxFuel Z _ = Nothing
+  parseRecBoxFuel (S fuel) cs =
     case skipSpaces cs of
       ('[' :: rest) =>
         case skipSpaces rest of
@@ -115,7 +115,7 @@ public export
 parseRecBox : String -> Maybe (RecBox BoxInt)
 parseRecBox s =
   let chars = unpack s
-  in case parseMSetFuel (S (length chars)) chars of
+  in case parseRecBoxFuel (S (length chars)) chars of
        Just (m, rest) =>
          case skipSpaces rest of
            [] => Just m

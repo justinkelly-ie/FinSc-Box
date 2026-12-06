@@ -55,6 +55,10 @@ scalarKeyRecBox k = singletonRecBox emptyRecBox k
 -- 2. TOTAL STRUCTURAL EQUALITY, BOUNDED-ZIPPER ORDERING & SHOW
 ------------------------------------------------------------------------
 
+public export
+recBoxTreeHeight : RecBox c -> Nat
+recBoxTreeHeight (MkRecBox b) = boxHeight b
+
 -- Structural nesting-depth counter providing an exact upper bound for `Ord` and `Show` totality.
 mutual
   public export
@@ -66,6 +70,53 @@ mutual
   boxNestedDepth BoxLeaf             = 0
   boxNestedDepth (BoxNode _ l k _ r) =
     max (max (boxNestedDepth l) (boxNestedDepth r)) (recBoxDepth k)
+
+||| Single-pass invariants extracted polymorphically from any `RecBox c`:
+||| - `nnz`       : Support cardinality `chi_Supp(1)` (non-zero entries)
+||| - `totalMass` : Absolute multiplicity magnitude sum via `weightMagnitude`
+||| - `maxDeg`    : Maximum structural degree / nesting height encountered
+public export
+record SupportStats where
+  constructor MkSupportStats
+  nnz       : Nat
+  totalMass : Nat
+  maxDeg    : Nat
+
+public export
+Eq SupportStats where
+  a == b = a.nnz == b.nnz && a.totalMass == b.totalMass && a.maxDeg == b.maxDeg
+
+public export
+Show SupportStats where
+  show s = "SupportStats(nnz=" ++ show s.nnz ++ ", mass=" ++ show s.totalMass ++ ", maxDeg=" ++ show s.maxDeg ++ ")"
+
+||| Polymorphic single-pass AVL fold updating `nnz`, `totalMass`, and `maxDeg` across
+||| any `MultisetWeight c` carrier (`BoxInt`, `SignedBit`, or `MultisetBit`).
+public export
+collectSupportStats : MultisetWeight c => RecBox c -> SupportStats
+collectSupportStats (MkRecBox rootB) = collectBox rootB
+  where
+    maxWeightInBox : Nat -> Box c (RecBox c) -> Nat
+    maxWeightInBox Z       _   = 0
+    maxWeightInBox (S rem) box =
+      foldBox (\(MkRecBox sub), w, acc => max acc (max (weightMagnitude w) (maxWeightInBox rem sub))) 0 box
+
+    collectBox : Box c (RecBox c) -> SupportStats
+    collectBox BoxLeaf = MkSupportStats 0 0 0
+    collectBox (BoxNode _ left (MkRecBox innerBox) w right) =
+      let lStats     = collectBox left
+          rStats     = collectBox right
+          absW       = weightMagnitude w
+          childDeg   = case extractScalarKeyRecBox (MkRecBox innerBox) of
+                         Just expW => weightMagnitude expW
+                         Nothing   => case innerBox of
+                                        BoxLeaf => 0
+                                        _       => max (boxHeight innerBox) (maxWeightInBox (boxNestedDepth innerBox) innerBox)
+          selfNnz    = the Nat (if isZero w then 0 else 1)
+          mergedNnz  = lStats.nnz + selfNnz + rStats.nnz
+          mergedMass = lStats.totalMass + absW + rStats.totalMass
+          mergedMax  = max lStats.maxDeg (max childDeg rStats.maxDeg)
+      in MkSupportStats mergedNnz mergedMass mergedMax
 
 -- Incremental left-spine comparison avoiding per-comparison `List` flattening.
 -- Uses lexicographic function order defaulting missing keys to `zeroWeight`,
@@ -386,8 +437,8 @@ outerRecBox (MkRecBox b1) (MkRecBox b2) =
       pairKey : RecBox c -> RecBox c -> RecBox c
       pairKey a b =
         let sa  = wrapRecBox a
-            sab = MkRecBox (setBox b one (singletonBox a one))
-        in MkRecBox (setBox sab one (singletonBox sa one))
+            sab = setRecBox b one sa
+        in setRecBox sab one (wrapRecBox sa)
   in MkRecBox (pairBoxWith pairKey b1 b2)
 
 ------------------------------------------------------------------------
@@ -455,31 +506,20 @@ public export
 productRecBox : (RecBox BoxInt) -> RecBox BoxInt
 productRecBox = foldRecBox (\p, e, acc => if e > 0 then acc * powNatNum p (boxToNat e) else acc) 1
 
-||| Polymorphic `(RecBox BoxInt)` polynomial evaluator:
-||| - When `a = BoxInt`, evaluates `P(x0)`.
-||| - When `a = (RecBox BoxInt)`, evaluates symbolic polynomial composition `(P o Q)(x) = P(Q(x))` in `(RecBox BoxInt)`.
-public export
-
-castSupportLoop : (MultisetWeight c, MultisetWeight d) => Nat -> RecBox c -> RecBox d
-castSupportLoop Z _ = emptyRecBox
-castSupportLoop (S rem) (MkRecBox b) =
-  MkRecBox (foldBox (\k, w, acc =>
-                     if isZero w then acc else setBox (castSupportLoop rem k) oneWeight acc)
-                   BoxLeaf b)
-
 public export
 castSupportRecBox : (MultisetWeight c, MultisetWeight d) => RecBox c -> RecBox d
 castSupportRecBox m = castSupportLoop (recBoxDepth m) m
+  where
+    castSupportLoop : (MultisetWeight u, MultisetWeight v) => Nat -> RecBox u -> RecBox v
+    castSupportLoop Z _ = emptyRecBox
+    castSupportLoop (S rem) (MkRecBox b) =
+      MkRecBox (foldBox (\k, w, acc =>
+                           if isZero w then acc else setBox (castSupportLoop rem k) oneWeight acc)
+                       BoxLeaf b)
 
 ------------------------------------------------------------------------
 -- CONSTRUCTIVIST HEREDITARY MULTISET RECOGNIZER (`recognition-rule.md`)
 ------------------------------------------------------------------------
-
-public export
-checkRecBoxFuel : MultisetWeight c => Nat -> RecBox c -> Bool
-checkRecBoxFuel Z     (MkRecBox BoxLeaf) = True
-checkRecBoxFuel Z     _                 = False
-checkRecBoxFuel (S rem) (MkRecBox b) = isCanonicalBoxBy (checkRecBoxFuel rem) b
 
 ||| Checks recursively (bounded by cached `recBoxDepth`) that every AVL node at every
 ||| hereditary level satisfies strict BST ordering, exact `boxHeight` caches,
@@ -487,6 +527,11 @@ checkRecBoxFuel (S rem) (MkRecBox b) = isCanonicalBoxBy (checkRecBoxFuel rem) b
 public export
 isCanonicalRecBox : MultisetWeight c => RecBox c -> Bool
 isCanonicalRecBox m = checkRecBoxFuel (recBoxDepth m) m
+  where
+    checkRecBoxFuel : Nat -> RecBox c -> Bool
+    checkRecBoxFuel Z       (MkRecBox BoxLeaf) = True
+    checkRecBoxFuel Z       _                  = False
+    checkRecBoxFuel (S rem) (MkRecBox b)       = isCanonicalBoxBy (checkRecBoxFuel rem) b
 
 ||| Total `Dec` recognizer verifying external or deserialized `RecBox c` candidates.
 public export

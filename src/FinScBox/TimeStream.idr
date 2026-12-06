@@ -22,21 +22,12 @@ symmetricMotionTick = (wrapRecBox (scalarKeyRecBox (-1)) + 1) * (wrapRecBox (sca
 ||| inside the multiset algebra—zero `integerToNat` / `assert_total`, pure `Refl` reduction.
 public export
 elementaryPolarityCount : Nat
-elementaryPolarityCount =
-  let (MkRecBox box) = symmetricMotionTick
-  in boxNodeCount (deleteBox emptyRecBox box)
+elementaryPolarityCount = recBoxNodeCount (filterRecBox (/= emptyRecBox) symmetricMotionTick)
 
 ||| Compile-time audit verifying `elementaryPolarityCount` reduces definitionally to `2`.
 public export
 0 prfElementaryPolarityTwo : FinScBox.TimeStream.elementaryPolarityCount = 2
 prfElementaryPolarityTwo = Refl
-
-||| Monomorphic maximum on inductive Peano `Nat` for horizon bounds.
-public export
-boundMax : Nat -> Nat -> Nat
-boundMax Z b         = b
-boundMax a Z         = a
-boundMax (S a) (S b) = S (boundMax a b)
 
 ||| First-class constructivist Goh bound indexed directly by model capacity.
 public export
@@ -66,60 +57,13 @@ public export
 Show AnyGohBound where
   show (MkAnyGohBound cap gb) = "AnyGohBound(cap=" ++ show cap ++ ", steps=" ++ show gb.boundSteps ++ ")"
 
-||| Single-pass invariants extracted polymorphically from any `RecBox c`:
-||| - `nnz`       : Support cardinality `chi_Supp(1)` (non-zero entries)
-||| - `totalMass` : Absolute multiplicity magnitude sum via `weightMagnitude`
-||| - `maxDeg`    : Maximum structural degree / nesting height encountered
-public export
-record SupportStats where
-  constructor MkSupportStats
-  nnz       : Nat
-  totalMass : Nat
-  maxDeg    : Nat
-
-public export
-Eq SupportStats where
-  a == b = a.nnz == b.nnz && a.totalMass == b.totalMass && a.maxDeg == b.maxDeg
-
-public export
-Show SupportStats where
-  show s = "SupportStats(nnz=" ++ show s.nnz ++ ", mass=" ++ show s.totalMass ++ ", maxDeg=" ++ show s.maxDeg ++ ")"
-
-||| Extracts the maximum nested `weightMagnitude` inside a hereditary box
-||| bounded cleanly by remaining hereditary nesting depth `fuel`.
-public export
-maxWeightInBox : MultisetWeight c => Nat -> Box c (RecBox c) -> Nat
-maxWeightInBox Z       _   = 0
-maxWeightInBox (S rem) box =
-  foldBox (\(MkRecBox sub), w, acc => boundMax acc (boundMax (weightMagnitude w) (maxWeightInBox rem sub))) 0 box
-
-||| Polymorphic single-pass AVL fold updating `nnz`, `totalMass`, and `maxDeg` across
-||| any `MultisetWeight c` carrier (`BoxInt`, `SignedBit`, or `MultisetBit`).
-public export
-collectSupportStats : MultisetWeight c => Box c (RecBox c) -> SupportStats
-collectSupportStats BoxLeaf = MkSupportStats 0 0 0
-collectSupportStats (BoxNode _ left (MkRecBox innerBox) w right) =
-  let lStats     = collectSupportStats left
-      rStats     = collectSupportStats right
-      absW       = weightMagnitude w
-      childDeg   = case extractScalarKeyRecBox (MkRecBox innerBox) of
-                     Just expW => weightMagnitude expW
-                     Nothing   => case innerBox of
-                                    BoxLeaf => 0
-                                    _       => boundMax (boxHeight innerBox) (maxWeightInBox (boxNestedDepth innerBox) innerBox)
-      selfNnz    = the Nat (if isZero w then 0 else 1)
-      mergedNnz  = lStats.nnz + selfNnz + rStats.nnz
-      mergedMass = lStats.totalMass + absW + rStats.totalMass
-      mergedMax  = boundMax lStats.maxDeg (boundMax childDeg rStats.maxDeg)
-  in MkSupportStats mergedNnz mergedMass mergedMax
-
 ||| Uncapped intrinsic self-bound extractor deriving `cap = nnz + S maxDeg` directly
 ||| from a `RecBox c` without requiring an external capacity ceiling.
 public export
 selfBoundOfRecBox : MultisetWeight c => RecBox c -> (AnyGohBound, Nat)
-selfBoundOfRecBox (MkRecBox rootBox) =
-  let treeBound  = powNatNum elementaryPolarityCount (boxHeight rootBox)
-      stats      = collectSupportStats rootBox
+selfBoundOfRecBox m =
+  let treeBound  = powNatNum elementaryPolarityCount (recBoxTreeHeight m)
+      stats      = collectSupportStats m
       cap        = stats.nnz + S stats.maxDeg
       ySteps     = gohBoundNat cap
       yieldBound = MkGohBound ySteps

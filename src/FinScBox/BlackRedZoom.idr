@@ -31,8 +31,8 @@ redShift n = scalarKeyRecBox (- cast n)
 ||| Adding `blackShift 1` and `redShift 1` yields `emptyRecBox = []`, so
 ||| `zoomTime (blackShift 1 + redShift 1) m == m` holds identically!
 public export
-zoomTime : (shift : (RecBox BoxInt)) -> (RecBox BoxInt) -> RecBox BoxInt
-zoomTime shift m = wrapRecBox shift * m
+zoomTime : MultisetWeight c => (shift : RecBox c) -> RecBox c -> RecBox c
+zoomTime shift m = mulRecBox (wrapRecBox shift) m
 
 --------------------------------------------------------------------------------
 -- 3. MULTISET-NATIVE `zoomSpace` (VERTICAL NESTING / CONTRACTION VIA `foldBox`)
