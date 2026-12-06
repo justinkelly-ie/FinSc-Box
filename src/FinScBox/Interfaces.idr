@@ -59,7 +59,7 @@ GroupCoord a => GroupCoord b => GroupCoord (a, b) where
 -- 2. MULTIPLICITY WEIGHTS & CORE MULTISET ALGEBRA OPERATORS
 -----------------------------------------------------------------------
 
-||| Core multiplicity weight ring interface shared by nested `Box` and `HereditaryMSet c`,
+||| Core multiplicity weight ring interface shared by nested `Box` and `RecBox c`,
 ||| separating additive zero-group cancellation (`ZeroGroup`), scalar multiplication
 ||| (`MultisetWeight`), and recursive linear payloads (`MultisetLinear`).
 public export
@@ -248,7 +248,7 @@ QuantumCarrier MultisetBit where
   peelQuantum OneBit   = Just (Left EmptyBit)
 
 ||| Unified core multiset algebra shared by `Box v k` (at any nesting depth)
-||| and `HereditaryMSet c`: scalar scaling (`scaleM`) and inner pairing (`<.>`)
+||| and `RecBox c`: scalar scaling (`scaleM`) and inner pairing (`<.>`)
 ||| extending the additive zero-pruning group (`zeroM`, `addM`, `negM`, `subM`).
 public export
 interface (ZeroGroup a, MultisetWeight c) => MultisetAlgebra c a | a where
@@ -282,7 +282,7 @@ public export
 public export
 infixl 8 .*.
 
-||| Pointwise Hadamard product (`.*.`) across arbitrary nested `Box`es and `HereditaryMSet c`.
+||| Pointwise Hadamard product (`.*.`) across arbitrary nested `Box`es and `RecBox c`.
 public export
 interface MultisetHadamard a b out | a, b where
   (.*.) : a -> b -> out
@@ -291,7 +291,7 @@ public export
 infixl 7 ><
 
 ||| Polymorphic outer product (`><`) via parent-child `Box` nesting (`Box c a -> Box v b -> Box (Box v b) a`)
-||| and Kuratowski pairing (`HereditaryMSet c`).
+||| and Kuratowski pairing (`RecBox c`).
 public export
 interface MultisetOuter a b out | a, b where
   (><) : a -> b -> out

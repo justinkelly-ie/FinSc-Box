@@ -6,18 +6,18 @@ import Decidable.Equality
 import FinScBox.BoxInt
 import FinScBox.Interfaces
 import FinScBox.Box
-import FinScBox.HereditaryMSet
+import FinScBox.RecBox
 
 %default total
 
 --------------------------------------------------------------------------------
--- 1. CANONICAL MULTISET RENDERER (EXACT PARITY WITH `FinScBox.HereditaryMSet.show`)
+-- 1. CANONICAL MULTISET RENDERER (EXACT PARITY WITH `FinScBox.RecBox.show`)
 --------------------------------------------------------------------------------
 
-||| Canonical total renderer producing identical text to `FinScBox.HereditaryMSet.show`.
+||| Canonical total renderer producing identical text to `FinScBox.RecBox.show`.
 public export
-renderPureMultiset : PureMultiset -> String
-renderPureMultiset = show
+renderRecBox : (RecBox BoxInt) -> String
+renderRecBox = show
 
 --------------------------------------------------------------------------------
 -- 3. TOTAL FUELED PARSER OVER `List Char`
@@ -73,7 +73,7 @@ parseBracketWeight _ _ = Nothing
 
 mutual
   public export
-  parseEntriesFuel : Nat -> PureMultiset -> List Char -> Maybe (PureMultiset, List Char)
+  parseEntriesFuel : Nat -> (RecBox BoxInt) -> List Char -> Maybe ((RecBox BoxInt), List Char)
   parseEntriesFuel Z _ _ = Nothing
   parseEntriesFuel (S fuel) acc cs =
     case skipSpaces cs of
@@ -85,7 +85,7 @@ mutual
               (':' :: rest2) =>
                 case parseBracketWeight fuel (skipSpaces rest2) of
                   Just (w, rest3) =>
-                    let nextAcc = addAtKeyHMSet keyM w acc
+                    let nextAcc = addAtKeyRecBox keyM w acc
                     in case skipSpaces rest3 of
                          (',' :: more) => parseEntriesFuel fuel nextAcc more
                          ('}' :: rest4) => Just (nextAcc, rest4)
@@ -95,25 +95,25 @@ mutual
           Nothing => Nothing
 
   public export
-  parseMSetFuel : Nat -> List Char -> Maybe (PureMultiset, List Char)
+  parseMSetFuel : Nat -> List Char -> Maybe ((RecBox BoxInt), List Char)
   parseMSetFuel Z _ = Nothing
   parseMSetFuel (S fuel) cs =
     case skipSpaces cs of
       ('[' :: rest) =>
         case skipSpaces rest of
-          (']' :: more) => Just (emptyHMSet, more)
+          (']' :: more) => Just (emptyRecBox, more)
           _             => Nothing
       ('{' :: rest) =>
         case skipSpaces rest of
-          ('}' :: more) => Just (emptyHMSet, more)
-          other         => parseEntriesFuel fuel emptyHMSet other
+          ('}' :: more) => Just (emptyRecBox, more)
+          other         => parseEntriesFuel fuel emptyRecBox other
       _ => Nothing
 
-||| Parses canonical `Show` / `renderPureMultiset` text into a `PureMultiset`.
+||| Parses canonical `Show` / `renderRecBox` text into a `(RecBox BoxInt)`.
 ||| All keys are consolidated via `addAtKeyBox` so AVL ordering and zero-pruning are enforced.
 public export
-parsePureMultiset : String -> Maybe PureMultiset
-parsePureMultiset s =
+parseRecBox : String -> Maybe (RecBox BoxInt)
+parseRecBox s =
   let chars = unpack s
   in case parseMSetFuel (S (length chars)) chars of
        Just (m, rest) =>
@@ -127,21 +127,21 @@ parsePureMultiset s =
 --------------------------------------------------------------------------------
 
 public export
-isValidPureMultisetText : String -> Bool
-isValidPureMultisetText s = isJust (parsePureMultiset s)
+isValidRecBoxText : String -> Bool
+isValidRecBoxText s = isJust (parseRecBox s)
 
 ||| Total constructivist `Dec` recognizer certifying a serialized string parses cleanly.
 public export
-recognizePureMultisetText : (s : String) -> Dec (isValidPureMultisetText s = True)
-recognizePureMultisetText = recognizeBy isValidPureMultisetText
+recognizeRecBoxText : (s : String) -> Dec (isValidRecBoxText s = True)
+recognizeRecBoxText = recognizeBy isValidRecBoxText
 
 ||| Decodes serialized multiset text and certifies recursive AVL canonical invariants.
 public export
-decodeCanonicalMultiset : (s : String) -> Maybe (Subset PureMultiset (\m => isCanonicalHMSet m = True))
-decodeCanonicalMultiset s =
-  case parsePureMultiset s of
+decodeCanonicalRecBox : (s : String) -> Maybe (Subset (RecBox BoxInt) (\m => isCanonicalRecBox m = True))
+decodeCanonicalRecBox s =
+  case parseRecBox s of
     Nothing => Nothing
-    Just m  => toCanonicalHMSet m
+    Just m  => toCanonicalRecBox m
 
 --------------------------------------------------------------------------------
 -- 5. COMPILE-TIME QTT 0 CODEC ROUND-TRIP PROOFS
@@ -149,31 +149,31 @@ decodeCanonicalMultiset s =
 
 public export
 0 prfRenderEmpty :
-  FinScBox.MultisetCodec.renderPureMultiset FinScBox.HereditaryMSet.emptyHMSet = "[]"
+  FinScBox.MultisetCodec.renderRecBox FinScBox.RecBox.emptyRecBox = "[]"
 prfRenderEmpty = Refl
 
 public export
 0 prfCodecRoundTripVacuum :
-  (case FinScBox.MultisetCodec.parsePureMultiset
-          (FinScBox.MultisetCodec.renderPureMultiset FinScBox.HereditaryMSet.emptyHMSet) of
-     Just m  => m == FinScBox.HereditaryMSet.emptyHMSet
+  (case FinScBox.MultisetCodec.parseRecBox
+          (FinScBox.MultisetCodec.renderRecBox FinScBox.RecBox.emptyRecBox) of
+     Just m  => m == FinScBox.RecBox.emptyRecBox
      Nothing => False) = True
 prfCodecRoundTripVacuum = Refl
 
 public export
 0 prfCodecRoundTripBlack1 :
-  (let b1 = FinScBox.HereditaryMSet.scalarKeyHMSet 1
-   in case FinScBox.MultisetCodec.parsePureMultiset
-             (FinScBox.MultisetCodec.renderPureMultiset b1) of
+  (let b1 = FinScBox.RecBox.scalarKeyRecBox 1
+   in case FinScBox.MultisetCodec.parseRecBox
+             (FinScBox.MultisetCodec.renderRecBox b1) of
         Just m  => m == b1
         Nothing => False) = True
 prfCodecRoundTripBlack1 = Refl
 
 public export
 0 prfCodecRoundTripNeg1 :
-  (let r1 = FinScBox.HereditaryMSet.scalarKeyHMSet (-1)
-   in case FinScBox.MultisetCodec.parsePureMultiset
-             (FinScBox.MultisetCodec.renderPureMultiset r1) of
+  (let r1 = FinScBox.RecBox.scalarKeyRecBox (-1)
+   in case FinScBox.MultisetCodec.parseRecBox
+             (FinScBox.MultisetCodec.renderRecBox r1) of
         Just m  => m == r1
         Nothing => False) = True
 prfCodecRoundTripNeg1 = Refl

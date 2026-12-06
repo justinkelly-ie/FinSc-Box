@@ -4,7 +4,7 @@ import Data.Nat
 import FinScBox.BoxInt
 import FinScBox.Interfaces
 import FinScBox.Box
-import FinScBox.HereditaryMSet
+import FinScBox.RecBox
 
 %default total
 
@@ -13,12 +13,12 @@ import FinScBox.HereditaryMSet
 ------------------------------------------------------------------------
 
 ||| View exposing Wildberger's Black (`+1`) and Red (`-1`) box quanta
-||| one single unit at a time directly over `HereditaryMSet c`.
+||| one single unit at a time directly over `RecBox c`.
 public export
 data AntiBoxView : (c : Type) -> Type where
   EmptyVacuum : AntiBoxView c
-  PopBlackBox : (term : HereditaryMSet c) -> (rest : HereditaryMSet c) -> AntiBoxView c
-  PopRedBox   : (term : HereditaryMSet c) -> (rest : HereditaryMSet c) -> AntiBoxView c
+  PopBlackBox : (term : RecBox c) -> (rest : RecBox c) -> AntiBoxView c
+  PopRedBox   : (term : RecBox c) -> (rest : RecBox c) -> AntiBoxView c
 
 public export
 MultisetWeight c => Eq (AntiBoxView c) where
@@ -34,37 +34,37 @@ Show c => Show (AntiBoxView c) where
   show (PopRedBox   t r) = "PopRedBox(" ++ show t ++ ", " ++ show r ++ ")"
 
 public export
-antiBoxLoop : QuantumCarrier c => Nat -> HereditaryMSet c -> AntiBoxView c
+antiBoxLoop : QuantumCarrier c => Nat -> RecBox c -> AntiBoxView c
 antiBoxLoop Z _ = EmptyVacuum
-antiBoxLoop (S rem) (MkHMSet BoxLeaf) = EmptyVacuum
-antiBoxLoop (S rem) (MkHMSet tree@(BoxNode _ _ _ _ _)) =
+antiBoxLoop (S rem) (MkRecBox BoxLeaf) = EmptyVacuum
+antiBoxLoop (S rem) (MkRecBox tree@(BoxNode _ _ _ _ _)) =
   case extractMinBox tree of
     Nothing => EmptyVacuum
     Just (term, weight, tailTree) =>
       case peelQuantum weight of
-        Nothing => antiBoxLoop rem (MkHMSet tailTree)
+        Nothing => antiBoxLoop rem (MkRecBox tailTree)
         Just (Left remW) =>
           let restBox = if isZero remW then tailTree else setBox term remW tailTree
-          in PopBlackBox term (MkHMSet restBox)
+          in PopBlackBox term (MkRecBox restBox)
         Just (Right remW) =>
           let restBox = if isZero remW then tailTree else setBox term remW tailTree
-          in PopRedBox term (MkHMSet restBox)
+          in PopRedBox term (MkRecBox restBox)
 
 ||| Total covering function peeling one `+1` Black or `-1` Red quantum from the minimum key.
 public export
-viewAsAntiBox : QuantumCarrier c => HereditaryMSet c -> AntiBoxView c
-viewAsAntiBox m@(MkHMSet tree) = antiBoxLoop (S (boxNodeCount tree)) m
+viewAsAntiBox : QuantumCarrier c => RecBox c -> AntiBoxView c
+viewAsAntiBox m@(MkRecBox tree) = antiBoxLoop (S (boxNodeCount tree)) m
 
 ------------------------------------------------------------------------
 -- 2. DUAL-CHANNEL VIEW (DISJOINT POSITIVE & NEGATIVE CHANNELS)
 ------------------------------------------------------------------------
 
-||| Splits a signed `HereditaryMSet c` into two disjoint positive-magnitude channels.
+||| Splits a signed `RecBox c` into two disjoint positive-magnitude channels.
 public export
 record DualChannelView (c : Type) where
   constructor MkDualChannels
-  posChannel : HereditaryMSet c
-  negChannel : HereditaryMSet c
+  posChannel : RecBox c
+  negChannel : RecBox c
 
 public export
 MultisetWeight c => Eq (DualChannelView c) where
@@ -76,25 +76,25 @@ Show c => Show (DualChannelView c) where
 
 public export
 disjointDualSupports : MultisetWeight c => DualChannelView c -> Bool
-disjointDualSupports (MkDualChannels (MkHMSet p) (MkHMSet n)) = disjointBox p n
+disjointDualSupports (MkDualChannels (MkRecBox p) (MkRecBox n)) = disjointBox p n
 
 ||| Sterling recognition predicate verifying canonical AVL trees and disjoint `(+/-)` supports.
 public export
 isCanonicalDualChannels : MultisetWeight c => DualChannelView c -> Bool
 isCanonicalDualChannels d =
-  isCanonicalHMSet d.posChannel && isCanonicalHMSet d.negChannel && disjointDualSupports d
+  isCanonicalRecBox d.posChannel && isCanonicalRecBox d.negChannel && disjointDualSupports d
 
 ||| Projects a signed multiset into `(M_+, M_-)` using `compare weight zeroWeight`.
 public export
-splitChannels : MultisetWeight c => HereditaryMSet c -> DualChannelView c
-splitChannels (MkHMSet box) =
+splitChannels : MultisetWeight c => RecBox c -> DualChannelView c
+splitChannels (MkRecBox box) =
   let (pBox, nBox) = splitBoxChannels box
-  in MkDualChannels (MkHMSet pBox) (MkHMSet nBox)
+  in MkDualChannels (MkRecBox pBox) (MkRecBox nBox)
 
-||| Recombines `(M_+, M_-)` via `subHMSet`, annihilating any overlapping keys.
+||| Recombines `(M_+, M_-)` via `subRecBox`, annihilating any overlapping keys.
 public export
-interactChannels : MultisetWeight c => DualChannelView c -> HereditaryMSet c
-interactChannels (MkDualChannels posM negM) = subHMSet posM negM
+interactChannels : MultisetWeight c => DualChannelView c -> RecBox c
+interactChannels (MkDualChannels posM negM) = subRecBox posM negM
 
 ------------------------------------------------------------------------
 -- 3. STREAMING PEEL-WORK REDUCTIONS (`Time = Peeling Work`)
@@ -122,38 +122,38 @@ Show StreamWorkReport where
     ", annih=" ++ show w.annihilations ++
     ", L1=" ++ show w.residualL1 ++ ")"
 
-||| Exact `O(tree-size)` structural peel-step counter over `HereditaryMSet c`.
+||| Exact `O(tree-size)` structural peel-step counter over `RecBox c`.
 public export
-fastPeelWorkLoop : MultisetWeight c => Nat -> HereditaryMSet c -> Nat
+fastPeelWorkLoop : MultisetWeight c => Nat -> RecBox c -> Nat
 fastPeelWorkLoop Z _ = 0
-fastPeelWorkLoop _ (MkHMSet BoxLeaf) = 0
-fastPeelWorkLoop (S dFuel) (MkHMSet b) =
+fastPeelWorkLoop _ (MkRecBox BoxLeaf) = 0
+fastPeelWorkLoop (S dFuel) (MkRecBox b) =
   foldBox (\k, w, acc => acc + weightMagnitude w * S (fastPeelWorkLoop dFuel k)) 0 b
 
-||| Computes the exact nested peel-work step count of any `HereditaryMSet c` in `O(nodes)`.
+||| Computes the exact nested peel-work step count of any `RecBox c` in `O(nodes)`.
 public export
-fastPeelWorkHMSet : MultisetWeight c => HereditaryMSet c -> Nat
-fastPeelWorkHMSet m = fastPeelWorkLoop (hmDepth m) m
+fastPeelWorkRecBox : MultisetWeight c => RecBox c -> Nat
+fastPeelWorkRecBox m = fastPeelWorkLoop (recBoxDepth m) m
 
-||| Evaluates streaming quantum-peeling work on any `MultisetWeight c => HereditaryMSet c` in `O(nodes)`.
+||| Evaluates streaming quantum-peeling work on any `MultisetWeight c => RecBox c` in `O(nodes)`.
 ||| Empty vacuum `[]` requires strictly `0` work steps.
 public export
-streamPeelWorkHMSet : MultisetWeight c => HereditaryMSet c -> StreamWorkReport
-streamPeelWorkHMSet (MkHMSet BoxLeaf) = MkStreamWorkReport 0 0 0
-streamPeelWorkHMSet m                 = MkStreamWorkReport (fastPeelWorkHMSet m) 0 (totalL1HMSet m)
+streamPeelWorkRecBox : MultisetWeight c => RecBox c -> StreamWorkReport
+streamPeelWorkRecBox (MkRecBox BoxLeaf) = MkStreamWorkReport 0 0 0
+streamPeelWorkRecBox m                 = MkStreamWorkReport (fastPeelWorkRecBox m) 0 (totalL1RecBox m)
 
-||| Merges two `HereditaryMSet c` operands via `addHMSet`, recording
+||| Merges two `RecBox c` operands via `unionRecBox`, recording
 ||| total peeling work steps and annihilated Black/Red pairs (`[+1, -1] = []`).
 public export
-streamMergeWorkHMSet : MultisetWeight c =>
-                       HereditaryMSet c ->
-                       HereditaryMSet c ->
-                       (HereditaryMSet c, StreamWorkReport)
-streamMergeWorkHMSet a b =
-  let rA     = streamPeelWorkHMSet a
-      rB     = streamPeelWorkHMSet b
-      merged = addHMSet a b
-      rM     = streamPeelWorkHMSet merged
+streamMergeWorkRecBox : MultisetWeight c =>
+                       RecBox c ->
+                       RecBox c ->
+                       (RecBox c, StreamWorkReport)
+streamMergeWorkRecBox a b =
+  let rA     = streamPeelWorkRecBox a
+      rB     = streamPeelWorkRecBox b
+      merged = unionRecBox a b
+      rM     = streamPeelWorkRecBox merged
       rawL1  = rA.residualL1 + rB.residualL1
       diff   = if rawL1 >= rM.residualL1 then minus rawL1 rM.residualL1 else 0
   in (merged, MkStreamWorkReport (rA.workSteps + rB.workSteps) (half diff) rM.residualL1)

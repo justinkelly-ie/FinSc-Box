@@ -2,7 +2,7 @@ module FinScBox.Lenses
 
 import FinScBox.BoxInt
 import FinScBox.Box
-import FinScBox.HereditaryMSet
+import FinScBox.RecBox
 import FinScBox.BlackRedZoom
 
 %default total
@@ -23,25 +23,25 @@ data PureObservation : {0 a : Type} -> (0 uIn : a) -> (out : Type) -> Type where
 public export
 record ExternalLens (src : Type) (out : Type) where
   constructor MkExternalLens
-  focus      : src -> PureMultiset
-  spaceShift : PureMultiset
-  timeShift  : PureMultiset
-  project    : PureMultiset -> out
+  focus      : src -> RecBox BoxInt
+  spaceShift : RecBox BoxInt
+  timeShift  : RecBox BoxInt
+  project    : (RecBox BoxInt) -> out
 
 ||| Evaluates an `ExternalLens` strictly on a passive focus projection (`src` untouched).
-||| Short-circuits `zoomTime` and `zoomSpace` when shifts equal `emptyHMSet`.
+||| Short-circuits `zoomTime` and `zoomSpace` when shifts equal `emptyRecBox`.
 public export
 applyExternalLens : ExternalLens src out -> src -> out
 applyExternalLens lens s =
   let focused  = lens.focus s
-      tShifted = if isEmptyHMSet lens.timeShift then focused else zoomTime lens.timeShift focused
-      sShifted = if isEmptyHMSet lens.spaceShift then tShifted else zoomSpace lens.spaceShift tShifted
+      tShifted = if isEmptyRecBox lens.timeShift then focused else zoomTime lens.timeShift focused
+      sShifted = if isEmptyRecBox lens.spaceShift then tShifted else zoomSpace lens.spaceShift tShifted
   in lens.project sShifted
 
-||| Identity-focus `PureMultiset` lens at `(spaceShift, timeShift)` with readout `proj`.
+||| Identity-focus `(RecBox BoxInt)` lens at `(spaceShift, timeShift)` with readout `proj`.
 public export
-zoomedPureLens : (spaceShift, timeShift : PureMultiset) -> (PureMultiset -> out) -> ExternalLens PureMultiset out
-zoomedPureLens sShift tShift proj = MkExternalLens (\m => m) sShift tShift proj
+zoomedRecBoxLens : (spaceShift, timeShift : (RecBox BoxInt)) -> ((RecBox BoxInt) -> out) -> ExternalLens (RecBox BoxInt) out
+zoomedRecBoxLens sShift tShift proj = MkExternalLens (\m => m) sShift tShift proj
 
 ||| Evaluates a passive `ExternalLens` on `uIn : a`, packaging the untouched value as a
 ||| linear `1 uOut : a` handle alongside a compile-time `QTT 0` non-perturbation witness `0 same : uOut = uIn`.
@@ -50,46 +50,46 @@ observeLinearWith : {0 a : Type} -> ExternalLens a out -> (uIn : a) -> PureObser
 observeLinearWith lens uIn = MkPureObs uIn (applyExternalLens lens uIn) Refl
 
 ||| Composes two pure focus/readout `ExternalLens` stages additively on observer `(spaceShift, timeShift)`
-||| coordinates via `addHMSet` (`[+1, -1] = []`), keeping `focus = inner.focus` and `project = outer.project`.
+||| coordinates via `unionRecBox` (`[+1, -1] = []`), keeping `focus = inner.focus` and `project = outer.project`.
 public export
-composeExternalLens : ExternalLens PureMultiset out -> ExternalLens src PureMultiset -> ExternalLens src out
+composeExternalLens : ExternalLens (RecBox BoxInt) out -> ExternalLens src (RecBox BoxInt) -> ExternalLens src out
 composeExternalLens outer inner =
   MkExternalLens
     inner.focus
-    (addHMSet inner.spaceShift outer.spaceShift)
-    (addHMSet inner.timeShift outer.timeShift)
+    (unionRecBox inner.spaceShift outer.spaceShift)
+    (unionRecBox inner.timeShift outer.timeShift)
     outer.project
 
 public export
 0 prfExternalLensZeroShiftIsId :
   FinScBox.Lenses.applyExternalLens
-    (FinScBox.Lenses.zoomedPureLens FinScBox.HereditaryMSet.emptyHMSet FinScBox.HereditaryMSet.emptyHMSet (\m => m))
-    FinScBox.BlackRedZoom.sampleUnitPairMSet
-  = FinScBox.BlackRedZoom.sampleUnitPairMSet
+    (FinScBox.Lenses.zoomedRecBoxLens FinScBox.RecBox.emptyRecBox FinScBox.RecBox.emptyRecBox (\m => m))
+    FinScBox.BlackRedZoom.sampleUnitPairRecBox
+  = FinScBox.BlackRedZoom.sampleUnitPairRecBox
 prfExternalLensZeroShiftIsId = Refl
 
 public export
 0 prfExternalLensSpaceZoomMatches :
   FinScBox.Lenses.applyExternalLens
-    (FinScBox.Lenses.zoomedPureLens (blackShift 1) FinScBox.HereditaryMSet.emptyHMSet (\m => m))
-    FinScBox.BlackRedZoom.sampleUnitPairMSet
-  = zoomSpace (blackShift 1) FinScBox.BlackRedZoom.sampleUnitPairMSet
+    (FinScBox.Lenses.zoomedRecBoxLens (blackShift 1) FinScBox.RecBox.emptyRecBox (\m => m))
+    FinScBox.BlackRedZoom.sampleUnitPairRecBox
+  = zoomSpace (blackShift 1) FinScBox.BlackRedZoom.sampleUnitPairRecBox
 prfExternalLensSpaceZoomMatches = Refl
 
 public export
 0 prfExternalLensTimeZoomMatches :
   FinScBox.Lenses.applyExternalLens
-    (FinScBox.Lenses.zoomedPureLens FinScBox.HereditaryMSet.emptyHMSet (blackShift 1) (\m => m))
-    FinScBox.BlackRedZoom.sampleUnitPairMSet
-  = zoomTime (blackShift 1) FinScBox.BlackRedZoom.sampleUnitPairMSet
+    (FinScBox.Lenses.zoomedRecBoxLens FinScBox.RecBox.emptyRecBox (blackShift 1) (\m => m))
+    FinScBox.BlackRedZoom.sampleUnitPairRecBox
+  = zoomTime (blackShift 1) FinScBox.BlackRedZoom.sampleUnitPairRecBox
 prfExternalLensTimeZoomMatches = Refl
 
 public export
 0 prfComposeExternalLensCancels :
   FinScBox.Lenses.applyExternalLens
     (FinScBox.Lenses.composeExternalLens
-      (FinScBox.Lenses.zoomedPureLens (redShift 1) (redShift 2) (\m => m))
-      (FinScBox.Lenses.zoomedPureLens (blackShift 1) (blackShift 2) (\m => m)))
-    FinScBox.BlackRedZoom.sampleUnitPairMSet
-  = FinScBox.BlackRedZoom.sampleUnitPairMSet
+      (FinScBox.Lenses.zoomedRecBoxLens (redShift 1) (redShift 2) (\m => m))
+      (FinScBox.Lenses.zoomedRecBoxLens (blackShift 1) (blackShift 2) (\m => m)))
+    FinScBox.BlackRedZoom.sampleUnitPairRecBox
+  = FinScBox.BlackRedZoom.sampleUnitPairRecBox
 prfComposeExternalLensCancels = Refl

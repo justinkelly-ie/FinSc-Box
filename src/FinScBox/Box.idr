@@ -287,8 +287,8 @@ mapBoxWeight f (BoxNode h l k w r) = BoxNode h (mapBoxWeight f l) k (f w) (mapBo
 
 ||| Evaluates the number of active non-zero weight nodes in a `Box v k` with zero heap allocation.
 public export
-treeSizeNonZero : ZeroGroup v => Box v k -> Nat
-treeSizeNonZero = foldBox (\_, w, acc => if isZero w then acc else S acc) 0
+boxNonZeroCount : ZeroGroup v => Box v k -> Nat
+boxNonZeroCount = foldBox (\_, w, acc => if isZero w then acc else S acc) 0
 
 ||| Sum of unsigned `weightMagnitude`s across all top-level entries of `Box c k` in O(N).
 public export
@@ -834,7 +834,7 @@ fromListNestedBox = foldl (\acc, (r, c, w) => addAtNestedBox r c w acc) BoxLeaf
 ||| Total count of active non-zero leaf entries in a nested `Box (Box v b) a`.
 public export
 nestedNodeCount : ZeroGroup v => Box (Box v b) a -> Nat
-nestedNodeCount = foldBox (\_, row, acc => acc + treeSizeNonZero row) 0
+nestedNodeCount = foldBox (\_, row, acc => acc + boxNonZeroCount row) 0
 
 ||| In-order two-level fold over all active `(row, col, payload)` triples.
 public export

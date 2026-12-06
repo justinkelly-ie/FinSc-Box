@@ -4,7 +4,7 @@ import Data.Nat
 import FinScBox.BoxInt
 import FinScBox.Interfaces
 import FinScBox.Box
-import public FinScBox.HereditaryMSet
+import public FinScBox.RecBox
 import FinScBox.Views
 
 %default total
@@ -15,39 +15,39 @@ import FinScBox.Views
 
 ||| Constructs `n` Black (`+1`) shift quanta at the origin `[]`.
 public export
-blackShift : Nat -> PureMultiset
-blackShift n = scalarKeyHMSet (cast n)
+blackShift : Nat -> RecBox BoxInt
+blackShift n = scalarKeyRecBox (cast n)
 
 ||| Constructs `n` Red (`-1`) shift quanta at the origin `[]`.
 public export
-redShift : Nat -> PureMultiset
-redShift n = scalarKeyHMSet (- cast n)
+redShift : Nat -> RecBox BoxInt
+redShift n = scalarKeyRecBox (- cast n)
 
 --------------------------------------------------------------------------------
--- 2. MULTISET-NATIVE `zoomTime` (HORIZONTAL LAURENT SHIFT VIA `mulHMSet`)
+-- 2. MULTISET-NATIVE `zoomTime` (HORIZONTAL LAURENT SHIFT VIA `mulRecBox`)
 --------------------------------------------------------------------------------
 
 ||| Horizontal scale/time shift via Laurent Cauchy multiplication (`alpha^shift * m`).
-||| Adding `blackShift 1` and `redShift 1` yields `emptyHMSet = []`, so
+||| Adding `blackShift 1` and `redShift 1` yields `emptyRecBox = []`, so
 ||| `zoomTime (blackShift 1 + redShift 1) m == m` holds identically!
 public export
-zoomTime : (shift : PureMultiset) -> PureMultiset -> PureMultiset
-zoomTime shift m = wrapBox shift * m
+zoomTime : (shift : (RecBox BoxInt)) -> (RecBox BoxInt) -> RecBox BoxInt
+zoomTime shift m = wrapRecBox shift * m
 
 --------------------------------------------------------------------------------
 -- 3. MULTISET-NATIVE `zoomSpace` (VERTICAL NESTING / CONTRACTION VIA `foldBox`)
 --------------------------------------------------------------------------------
 
 ||| Vertical hereditary space shift driven strictly by a Black/Red multiset `shift`:
-||| Each `+1` Black quantum in `shift` wraps `m` one structural level deeper (`wrapBox`);
-||| each `-1` Red quantum unwraps `m` one structural level coarser (`unwrapBoxLevel`).
+||| Each `+1` Black quantum in `shift` wraps `m` one structural level deeper (`wrapRecBox`);
+||| each `-1` Red quantum unwraps `m` one structural level coarser (`unwrapRecBox`).
 public export
-zoomSpace : (MultisetWeight c, MultisetWeight d) => (shift : HereditaryMSet c) -> HereditaryMSet d -> HereditaryMSet d
+zoomSpace : (MultisetWeight c, MultisetWeight d) => (shift : RecBox c) -> RecBox d -> RecBox d
 zoomSpace shift m0 =
-  foldHMSet (\_, w, acc =>
+  foldRecBox (\_, w, acc =>
                case compare w zeroWeight of
-                 GT => iterateN (weightMagnitude w) wrapBox acc
-                 LT => iterateN (weightMagnitude w) unwrapBoxLevel acc
+                 GT => iterateN (weightMagnitude w) wrapRecBox acc
+                 LT => iterateN (weightMagnitude w) unwrapRecBox acc
                  EQ => acc)
             m0 shift
 
@@ -55,37 +55,37 @@ zoomSpace shift m0 =
 -- 4. COMPILE-TIME QTT 0 ALGEBRAIC LAWS ON `zoomTime` & `zoomSpace`
 --------------------------------------------------------------------------------
 
-||| Canonical balanced unit pair `alpha^{+1} - alpha^{-1}` inside `PureMultiset`.
+||| Canonical balanced unit pair `alpha^{+1} - alpha^{-1}` inside `(RecBox BoxInt)`.
 public export
-sampleUnitPairMSet : PureMultiset
-sampleUnitPairMSet = wrapBox (scalarKeyHMSet 1) - wrapBox (scalarKeyHMSet (-1))
+sampleUnitPairRecBox : RecBox BoxInt
+sampleUnitPairRecBox = wrapRecBox (scalarKeyRecBox 1) - wrapRecBox (scalarKeyRecBox (-1))
 
 public export
 0 prfBlackRedAnnihilates :
-  addHMSet (FinScBox.BlackRedZoom.blackShift 1) (FinScBox.BlackRedZoom.redShift 1) =
-  FinScBox.HereditaryMSet.emptyHMSet
+  unionRecBox (FinScBox.BlackRedZoom.blackShift 1) (FinScBox.BlackRedZoom.redShift 1) =
+  FinScBox.RecBox.emptyRecBox
 prfBlackRedAnnihilates = Refl
 
 public export
 0 prfZoomTimeRoundTrip :
-  (zoomTime (redShift 1) (zoomTime (blackShift 1) FinScBox.BlackRedZoom.sampleUnitPairMSet)
-   == FinScBox.BlackRedZoom.sampleUnitPairMSet) = True
+  (zoomTime (redShift 1) (zoomTime (blackShift 1) FinScBox.BlackRedZoom.sampleUnitPairRecBox)
+   == FinScBox.BlackRedZoom.sampleUnitPairRecBox) = True
 prfZoomTimeRoundTrip = Refl
 
 public export
 0 prfZoomTimeAnnihilatedShiftIsId :
-  (zoomTime (addHMSet (blackShift 1) (redShift 1)) FinScBox.BlackRedZoom.sampleUnitPairMSet
-   == FinScBox.BlackRedZoom.sampleUnitPairMSet) = True
+  (zoomTime (unionRecBox (blackShift 1) (redShift 1)) FinScBox.BlackRedZoom.sampleUnitPairRecBox
+   == FinScBox.BlackRedZoom.sampleUnitPairRecBox) = True
 prfZoomTimeAnnihilatedShiftIsId = Refl
 
 public export
 0 prfZoomSpaceRoundTrip :
-  (zoomSpace (redShift 1) (zoomSpace (blackShift 1) FinScBox.BlackRedZoom.sampleUnitPairMSet)
-   == FinScBox.BlackRedZoom.sampleUnitPairMSet) = True
+  (zoomSpace (redShift 1) (zoomSpace (blackShift 1) FinScBox.BlackRedZoom.sampleUnitPairRecBox)
+   == FinScBox.BlackRedZoom.sampleUnitPairRecBox) = True
 prfZoomSpaceRoundTrip = Refl
 
 public export
 0 prfZoomSpaceAnnihilatedShiftIsId :
-  (zoomSpace (addHMSet (blackShift 1) (redShift 1)) FinScBox.BlackRedZoom.sampleUnitPairMSet
-   == FinScBox.BlackRedZoom.sampleUnitPairMSet) = True
+  (zoomSpace (unionRecBox (blackShift 1) (redShift 1)) FinScBox.BlackRedZoom.sampleUnitPairRecBox
+   == FinScBox.BlackRedZoom.sampleUnitPairRecBox) = True
 prfZoomSpaceAnnihilatedShiftIsId = Refl

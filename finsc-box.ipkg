@@ -9,7 +9,9 @@ depends = base >= 0.8.0
 modules = FinScBox.BoxInt
         , FinScBox.Interfaces
         , FinScBox.Box
-        , FinScBox.HereditaryMSet
+        , FinScBox.RecBox
+        , FinScBox.TimeStream
+        , FinScBox.SpreadPoly
         , FinScBox.QuadraticExchange
         , FinScBox.MultisetCodec
         , FinScBox.Views
