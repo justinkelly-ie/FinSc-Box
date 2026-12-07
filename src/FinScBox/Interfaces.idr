@@ -673,3 +673,13 @@ foldSpaceWithFin : {n : Nat} -> (Fin n -> SignedCoord -> a -> a) -> a -> Space n
 foldSpaceWithFin {n = Z}   _ acc []        = acc
 foldSpaceWithFin {n = S k} f acc (x :: xs) =
   foldSpaceWithFin (\i => f (FS i)) (f FZ x acc) xs
+
+-----------------------------------------------------------------------
+-- 5. LINEAR READ-ONLY WITNESS (`PureObservation`)
+-----------------------------------------------------------------------
+
+||| Compile-time non-interference witness for read-only inspection of a linear state `1 uIn`:
+||| returns `1 uOut`, unrestricted projection `val : out`, and erased `0 same : uOut = uIn`.
+public export
+data PureObservation : {0 a : Type} -> (0 uIn : a) -> (out : Type) -> Type where
+  MkPureObs : (1 uOut : a) -> (val : out) -> (0 same : uOut = uIn) -> PureObservation uIn out

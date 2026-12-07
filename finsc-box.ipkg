@@ -10,13 +10,10 @@ modules = FinScBox.BoxInt
         , FinScBox.Interfaces
         , FinScBox.Box
         , FinScBox.RecBox
-        , FinScBox.TimeStream
-        , FinScBox.SpreadPoly
+        , FinScBox.PolyNumber
         , FinScBox.QuadraticExchange
         , FinScBox.MultisetCodec
         , FinScBox.Views
-        , FinScBox.BlackRedZoom
-        , FinScBox.Lenses
         , FinScBox
 
 sourcedir = "src"

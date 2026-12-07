@@ -563,3 +563,68 @@ public export
 toCanonicalRecBox : MultisetWeight c => (m : RecBox c) -> Maybe (Subset (RecBox c) (\x => isCanonicalRecBox x = True))
 toCanonicalRecBox m = toSubsetBy isCanonicalRecBox m
 
+------------------------------------------------------------------------
+-- 5. BLACK / RED STRUCTURAL SHIFTS (`shiftKeysRecBox` & `shiftDepthRecBox`)
+------------------------------------------------------------------------
+
+||| Constructs `n` Black (`+1`) scalar quanta `{ [] : +n }`.
+public export
+blackShift : Nat -> RecBox BoxInt
+blackShift n = scalarKeyRecBox (cast n)
+
+||| Constructs `n` Red (`-1`) scalar quanta `{ [] : -n }`.
+public export
+redShift : Nat -> RecBox BoxInt
+redShift n = scalarKeyRecBox (- cast n)
+
+||| Horizontal key translation via Cauchy multiplication (`alpha^shift * m`).
+public export
+shiftKeysRecBox : MultisetWeight c => (shift : RecBox c) -> RecBox c -> RecBox c
+shiftKeysRecBox shift m = mulRecBox (wrapRecBox shift) m
+
+||| Vertical hereditary bracket-depth shift (`+1 -> wrapRecBox`, `-1 -> unwrapRecBox`).
+public export
+shiftDepthRecBox : (MultisetWeight c, MultisetWeight d) => (shift : RecBox c) -> RecBox d -> RecBox d
+shiftDepthRecBox shift m0 =
+  foldRecBox (\_, w, acc =>
+               case compare w zeroWeight of
+                 GT => iterateN (weightMagnitude w) wrapRecBox acc
+                 LT => iterateN (weightMagnitude w) unwrapRecBox acc
+                 EQ => acc)
+             m0 shift
+
+||| Canonical balanced unit Laurent pair `alpha^{+1} - alpha^{-1}` inside `RecBox BoxInt`.
+public export
+sampleUnitPairRecBox : RecBox BoxInt
+sampleUnitPairRecBox = wrapRecBox (scalarKeyRecBox 1) - wrapRecBox (scalarKeyRecBox (-1))
+
+public export
+0 prfBlackRedAnnihilates :
+  unionRecBox (FinScBox.RecBox.blackShift 1) (FinScBox.RecBox.redShift 1) =
+  FinScBox.RecBox.emptyRecBox
+prfBlackRedAnnihilates = Refl
+
+public export
+0 prfShiftKeysRoundTrip :
+  (shiftKeysRecBox (redShift 1) (shiftKeysRecBox (blackShift 1) FinScBox.RecBox.sampleUnitPairRecBox)
+   == FinScBox.RecBox.sampleUnitPairRecBox) = True
+prfShiftKeysRoundTrip = Refl
+
+public export
+0 prfShiftKeysAnnihilatedIsId :
+  (shiftKeysRecBox (unionRecBox (blackShift 1) (redShift 1)) FinScBox.RecBox.sampleUnitPairRecBox
+   == FinScBox.RecBox.sampleUnitPairRecBox) = True
+prfShiftKeysAnnihilatedIsId = Refl
+
+public export
+0 prfShiftDepthRoundTrip :
+  (shiftDepthRecBox (redShift 1) (shiftDepthRecBox (blackShift 1) FinScBox.RecBox.sampleUnitPairRecBox)
+   == FinScBox.RecBox.sampleUnitPairRecBox) = True
+prfShiftDepthRoundTrip = Refl
+
+public export
+0 prfShiftDepthAnnihilatedIsId :
+  (shiftDepthRecBox (unionRecBox (blackShift 1) (redShift 1)) FinScBox.RecBox.sampleUnitPairRecBox
+   == FinScBox.RecBox.sampleUnitPairRecBox) = True
+prfShiftDepthAnnihilatedIsId = Refl
+

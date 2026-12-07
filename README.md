@@ -4,16 +4,16 @@ title: FinSc-Box README
 
 # FinSc-Box
 
-**Layer 1 domain-free pure hereditary multiset, nested `Box`, quadratic exchange, and time-horizon freeze-out algebra in total Idris 2.**
+**Layer 1 domain-free pure hereditary multiset, nested `Box`, integer polynumber, and quadratic exchange algebra in total Idris 2.**
 
 ```text
-FinSc-Box (Layer 1: Pure Nested Box, RecBox, Space n, GohBound, QuadraticTriple)
+FinSc-Box (Layer 1: Pure Nested Box, RecBox, PolyNumber, Space n, QuadraticTriple)
     │
     ▼
-FinSc-Space (Layer 2: Geometry.{Affine, Projective} + Dynamics)
+FinSc-SpaceTime (Layer 2: TimeStream, Geometry.{Affine, Projective, SpreadPoly} + Dynamics)
     │
     ▼
-FinSc-Lens (Layer 3: External non-perturbing horizons, projective & frame readouts)
+FinSc-Lens (Layer 3: ExternalLens, horizons, projective & frame readouts)
     │
     ▼
 FinSc-Physics (Layer 4: Variational, GaugeSpin, Conservation -> Finite-Science shell)
@@ -22,14 +22,13 @@ FinSc-Physics (Layer 4: Variational, GaugeSpin, Conservation -> Finite-Science s
 ## Modules
 
 - [`BoxInt.idr`](src/FinScBox/BoxInt.idr) — Arbitrary-precision signed integer multiplicity scalar (`BoxInt`) with total `O(log N)` binary/Euclidean division (`tdivPosBox`, `rdivPosBox`, `divBox`, `modBox`) via stack-unwinding `divModStepPos` (zero `List` allocation, `2^512` quotient range).
-- [`Interfaces.idr`](src/FinScBox/Interfaces.idr) — Coordinate interfaces (`MonoidCoord`, `GroupCoord`), constructive `SignedCoord` and `Space n`, multiplicity carriers (`BoxInt`, `SignedBit`, `MultisetBit`), split `ZeroGroup` / `MultisetWeight` / `MultisetLinear` hierarchy, and algebraic operators (`MultisetAlgebra`, `MultisetHadamard`, `MultisetOuter`).
+- [`Interfaces.idr`](src/FinScBox/Interfaces.idr) — Coordinate interfaces (`MonoidCoord`, `GroupCoord`), constructive `SignedCoord` and `Space n`, multiplicity carriers (`BoxInt`, `SignedBit`, `MultisetBit`), split `ZeroGroup` / `MultisetWeight` / `MultisetLinear` hierarchy, algebraic operators (`MultisetAlgebra`, `MultisetHadamard`, `MultisetOuter`), and the `QTT 1` read-only witness `PureObservation`.
 - [`Box.idr`](src/FinScBox/Box.idr) — Height-cached zero-pruning AVL container (`Box v k`) supporting arbitrary parent-child nesting (`Box (Box v b) a`), derived transpose/diagonal/partition (`diagNested`, `partitionDiagOffNested`), Hadamard/Kronecker/composition/Laplace determinant (`det`, `detOn`), `fromSeqBox`, `filterNestedBox`, `disjointBox`, and canonical AVL/nested recognizers (`isCanonicalBox`, `isCanonicalNestedBox`).
-- [`RecBox.idr`](src/FinScBox/RecBox.idr) — Recursive `RecBox c` / `(RecBox BoxInt)`, `hyperOp` (`+`, `*`, `^`), bilinear caret scale separation (`scaleChildrenRecBox`, `caretNestedRecBox`), `(RecBox BoxInt)` Goh spread polynumbers (`spreadZ`, `gohPsiBoxUpTo`), intrinsic `GohBound`/`AnyGohBound`, `Time` horizons, `TimeStream`, Bresenham `paceStreamStep`, and `freezeStateStreamWith`/`freezeTimeStreamWith`.
+- [`RecBox.idr`](src/FinScBox/RecBox.idr) — Recursive `RecBox c` / `RecBox BoxInt`, `hyperOp` (`+`, `*`, `^`), bilinear caret scale separation (`scaleChildrenRecBox`, `caretNestedRecBox`), `SupportStats`, and pure structural shifts (`blackShift`, `redShift`, `shiftKeysRecBox`, `shiftDepthRecBox`).
+- [`PolyNumber.idr`](src/FinScBox/PolyNumber.idr) — Univariate integer polynumbers (`PolyNumber = RecBox BoxInt`), Sterling recognition (`isPolyNumber`, `recognizePolyNumber`, `toPolyNumber`), and general calculus (`polyX`, `derivePoly`, `divExactPoly`, `evalPolyAt`, `evalHomogPoly`).
 - [`QuadraticExchange.idr`](src/FinScBox/QuadraticExchange.idr) — Parametric Pythagorean/Gaussian triples (`QuadraticTriple`) and conservative 2-body exchanges (`exchangeQuadraticTriple`, `exchangeQuadratic`).
 - [`MultisetCodec.idr`](src/FinScBox/MultisetCodec.idr) — Total canonical base-10/bracket renderer, parser, and `Dec` text recognizer (`recognizeRecBoxText`, `decodeCanonicalRecBox`).
 - [`Views.idr`](src/FinScBox/Views.idr) — Non-destructive quantum views (`AntiBoxView`, `DualChannelView`) and streaming peel-work accounting (`streamPeelWorkRecBox`, `fastPeelWorkRecBox`).
-- [`BlackRedZoom.idr`](src/FinScBox/BlackRedZoom.idr) — Opposite-polarity scale shifts (`blackShift`, `redShift`) and invertible `zoomTime` / `zoomSpace` transformations.
-- [`Lenses.idr`](src/FinScBox/Lenses.idr) — Compile-time `QTT 1` non-perturbing `PureObservation` handle (`0 same : uOut = uIn`) and passive `ExternalLens`.
 
 ## Building & Installing
 
