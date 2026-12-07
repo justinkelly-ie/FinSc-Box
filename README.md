@@ -10,7 +10,7 @@ title: FinSc-Box README
 FinSc-Box (Layer 1: Pure Nested Box, RecBox, PolyNumber, Space n, QuadraticTriple)
     │
     ▼
-FinSc-SpaceTime (Layer 2: TimeStream, Geometry.{Affine, Projective, SpreadPoly} + Dynamics)
+FinSc-SpaceTime (Layer 2: Time.{Horizon, Stream}, Geometry.{Affine, Projective, GohSpread} + Dynamics)
     │
     ▼
 FinSc-Lens (Layer 3: ExternalLens, horizons, projective & frame readouts)
