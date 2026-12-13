@@ -92,10 +92,10 @@ splitChannels (MkRecBox box) =
   let (pBox, nBox) = splitBoxChannels box
   in setBox PosBit (MkRecBox pBox) (singletonBox NegBit (MkRecBox nBox))
 
-||| Recombines `(M_+, M_-)` via `subRecBox`, annihilating any overlapping keys.
+||| Recombines `(M_+, M_-)` via `subM`, annihilating any overlapping keys.
 public export
 interactChannels : MultisetWeight c => DualChannelView c -> RecBox c
-interactChannels d = subRecBox (posChannel d) (negChannel d)
+interactChannels d = subM (posChannel d) (negChannel d)
 
 ------------------------------------------------------------------------
 -- 3. STREAMING PEEL-WORK REDUCTIONS (`Time = Peeling Work`)

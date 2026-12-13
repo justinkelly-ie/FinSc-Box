@@ -2,6 +2,7 @@ module FinScBox
 
 import public FinScBox.BoxInt
 import public FinScBox.Interfaces
+import public FinScBox.Coord
 import public FinScBox.Box
 import public FinScBox.NestedBox
 import public FinScBox.RecBox

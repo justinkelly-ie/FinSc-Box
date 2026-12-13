@@ -325,19 +325,6 @@ scaleRecBox s m@(MkRecBox b) =
   else if s == oneWeight then m
   else MkRecBox (mapPruneBox (mulWeight s) b)
 
-||| Pointwise Hadamard Masking (`.*.`): intersects shared keys, multiplying their weights.
-public export
-hadamardRecBox : MultisetWeight c => RecBox c -> RecBox c -> RecBox c
-hadamardRecBox (MkRecBox b1) (MkRecBox b2) = MkRecBox (hadamardBox b1 b2)
-
-||| Inner Product / Weight Projection (`<.>`): sums `mulWeight w1 w2` over matching keys into `c`.
-public export
-dotRecBox : MultisetWeight c => RecBox c -> RecBox c -> c
-dotRecBox (MkRecBox b1) (MkRecBox b2) =
-  if boxHeight b1 <= boxHeight b2
-    then foldBox (\k, w1, acc => addWeight acc (mulWeight w1 (lookupBox k b2))) zeroWeight b1
-    else foldBox (\k, w2, acc => addWeight acc (mulWeight (lookupBox k b1) w2)) zeroWeight b2
-
 ||| Total Weight / Cardinality (`totalMassRecBox`): sums all active weights in `c`.
 public export
 totalMassRecBox : MultisetWeight c => RecBox c -> c
@@ -372,7 +359,7 @@ unwrapRecBox (MkRecBox b) = flattenRecBox b
 
 ||| Extracts the sole key of a singleton `RecBox c` iff its multiplicity equals `expectedW`.
 public export
-extractSignedWrap : MultisetWeight c => Eq c => c -> RecBox c -> Maybe (RecBox c)
+extractSignedWrap : MultisetWeight c => c -> RecBox c -> Maybe (RecBox c)
 extractSignedWrap expectedW m =
   case extractRecBoxSingleton m of
     Just (inner, w) => if w == expectedW then Just inner else Nothing
@@ -380,13 +367,13 @@ extractSignedWrap expectedW m =
 
 ||| Exact partial left-inverse of `wrapRecBox`: extracts `inner` from `wrapRecBox inner`.
 public export
-extractWrapRecBox : MultisetWeight c => Eq c => RecBox c -> Maybe (RecBox c)
+extractWrapRecBox : MultisetWeight c => RecBox c -> Maybe (RecBox c)
 extractWrapRecBox = extractSignedWrap oneWeight
 
 ||| Extracts a 2-entry `RecBox c` with outer weights `(outer1, outer2)` (in either key order)
 ||| whose inner entries are signed wraps with weights `(inner1, inner2)`.
 public export
-extractSignedPair : MultisetWeight c => Eq c =>
+extractSignedPair : MultisetWeight c =>
                     (outer1, outer2, inner1, inner2 : c) ->
                     RecBox c ->
                     Maybe (RecBox c, RecBox c)
@@ -475,7 +462,7 @@ MultisetWeight c => ZeroGroup (RecBox c) where
   isZero         = isEmptyRecBox
   addWeight      = unionRecBox
   negWeight      = negateRecBox
-  hadamardWeight = hadamardRecBox
+  hadamardWeight (MkRecBox b1) (MkRecBox b2) = MkRecBox (hadamardBox b1 b2)
 
 public export
 MultisetWeight c => MonoidCoord (RecBox c) where
@@ -498,7 +485,10 @@ MultisetWeight c => Monoid (RecBox c) where
 public export
 MultisetWeight c => MultisetAlgebra c (RecBox c) where
   scaleM = scaleRecBox
-  dotM   = dotRecBox
+  dotM (MkRecBox b1) (MkRecBox b2) =
+    if boxHeight b1 <= boxHeight b2
+      then foldBox (\k, w1, acc => addWeight acc (mulWeight w1 (lookupBox k b2))) zeroWeight b1
+      else foldBox (\k, w2, acc => addWeight acc (mulWeight (lookupBox k b1) w2)) zeroWeight b2
 
 public export
 MultisetWeight c => MultisetOuter (RecBox c) (RecBox c) (RecBox c) where
