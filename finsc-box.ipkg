@@ -8,6 +8,7 @@ depends = base >= 0.8.0
 modules = FinScBox.BoxInt
         , FinScBox.Interfaces
         , FinScBox.Box
+        , FinScBox.NestedBox
         , FinScBox.RecBox
         , FinScBox.PolyNumber
         , FinScBox.QuadraticExchange
