@@ -4,7 +4,6 @@ authors = "Justin Kelly"
 brief   = "FinSc-Box: Minimal Nested Box & Hereditary Multiset Algebra Engine"
 
 depends = base >= 0.8.0
-        , linear
 
 modules = FinScBox.BoxInt
         , FinScBox.Interfaces

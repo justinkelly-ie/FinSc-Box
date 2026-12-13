@@ -1,11 +1,18 @@
 module FinScBox.Interfaces
 
 import public Data.Fin
-import public Data.Linear
 import Data.Nat
 import FinScBox.BoxInt
 
 %default total
+
+public export
+eqBy : Eq b => (a -> b) -> a -> a -> Bool
+eqBy proj x y = proj x == proj y
+
+public export
+compareBy : Ord b => (a -> b) -> a -> a -> Ordering
+compareBy proj x y = compare (proj x) (proj y)
 
 -----------------------------------------------------------------------
 -- 1. COORDINATE ALGEBRA (`MonoidCoord` & `GroupCoord`)
@@ -29,39 +36,12 @@ public export
 coordSub : GroupCoord k => k -> k -> k
 coordSub a b = combine a (inverse b)
 
-public export
-MonoidCoord Nat where
-  combine = (+)
-  origin  = 0
-  isOrderPreserving = True
-
-public export
-MonoidCoord () where
-  combine _ _ = ()
-  origin = ()
-  isOrderPreserving = True
-
-public export
-GroupCoord () where
-  inverse _ = ()
-
-public export
-MonoidCoord a => MonoidCoord b => MonoidCoord (a, b) where
-  combine (x1, y1) (x2, y2) = (combine x1 x2, combine y1 y2)
-  origin = (origin, origin)
-  isOrderPreserving = isOrderPreserving {k = a} && isOrderPreserving {k = b}
-
-public export
-GroupCoord a => GroupCoord b => GroupCoord (a, b) where
-  inverse (x, y) = (inverse x, inverse y)
-
 -----------------------------------------------------------------------
 -- 2. MULTIPLICITY WEIGHTS & CORE MULTISET ALGEBRA OPERATORS
 -----------------------------------------------------------------------
 
-||| Core multiplicity weight ring interface shared by nested `Box` and `RecBox c`,
-||| separating additive zero-group cancellation (`ZeroGroup`), scalar multiplication
-||| (`MultisetWeight`), and recursive linear payloads (`MultisetLinear`).
+||| Core additive zero-pruning group and pointwise Hadamard interface shared by
+||| scalars, nested `Box`, and `RecBox c`.
 public export
 interface Ord v => ZeroGroup v where
   zeroWeight     : v
@@ -70,28 +50,32 @@ interface Ord v => ZeroGroup v where
   negWeight      : v -> v
   hadamardWeight : v -> v -> v
 
-public export
-subWeight : ZeroGroup v => v -> v -> v
-subWeight x y = addWeight x (negWeight y)
-
-||| Linear scalar action and inner pairing over any
-||| `ZeroGroup` payload `v` (scalars directly, or arbitrarily nested `Box v k`).
-public export
-interface (ZeroGroup v, ZeroGroup c) => MultisetLinear c v | v where
-  isUnitScalar   : c -> Bool
-  scaleWeight    : c -> v -> v
-  dotWeight      : v -> v -> c
-
 ||| Scalar multiplicity ring (`BoxInt`, `SignedBit`, `MultisetBit`) supporting
 ||| unit creation, scalar multiplication, magnitude bounds, and ordered groups.
 public export
-interface (ZeroGroup c, MultisetLinear c c) => MultisetWeight c where
+interface ZeroGroup c => MultisetWeight c where
   oneWeight  : c
   mulWeight  : c -> c -> c
   weightMagnitude : c -> Nat
   weightMagnitude w = if isZero w then 0 else 1
   isOrderedGroupWeight : Bool
   isOrderedGroupWeight = False
+
+||| Unified linear multiset algebra shared by scalar weights, `Box v k` (at any nesting depth),
+||| and `RecBox c`: scalar scaling (`scaleM`) and inner pairing (`dotM` / `<.>`).
+public export
+interface (ZeroGroup v, MultisetWeight c) => MultisetAlgebra c v | v where
+  scaleM : c -> v -> v
+  dotM   : v -> v -> c
+
+||| Peels one positive (`Left`) or negative (`Right`) unit quantum from any `MultisetWeight c`.
+public export
+peelQuantum : MultisetWeight c => c -> Maybe (Either c c)
+peelQuantum w =
+  case compare w zeroWeight of
+    EQ => Nothing
+    GT => Just (Left  (addWeight w (negWeight oneWeight)))
+    LT => Just (Right (addWeight w oneWeight))
 
 public export
 ZeroGroup BoxInt where
@@ -102,30 +86,16 @@ ZeroGroup BoxInt where
   hadamardWeight = mulBox
 
 public export
-MultisetLinear BoxInt BoxInt where
-  isUnitScalar   = (== MkBoxInt 1)
-  scaleWeight    = mulBox
-  dotWeight      = mulBox
-
-public export
 MultisetWeight BoxInt where
   oneWeight  = MkBoxInt 1
   mulWeight  = mulBox
   weightMagnitude (MkBoxInt w) = integerToNat (abs w)
   isOrderedGroupWeight = True
 
-||| Defines how a multiplicity `c` peels off one positive (`Left`)
-||| or negative (`Right`) quantum at a time.
 public export
-interface MultisetWeight c => QuantumCarrier c where
-  peelQuantum : c -> Maybe (Either c c)
-
-public export
-QuantumCarrier BoxInt where
-  peelQuantum (MkBoxInt w) =
-    if w > 0 then Just (Left (MkBoxInt (w - 1)))
-    else if w < 0 then Just (Right (MkBoxInt (w + 1)))
-    else Nothing
+MultisetAlgebra BoxInt BoxInt where
+  scaleM = mulBox
+  dotM   = mulBox
 
 ||| Balanced ternary polarity multiplicity (`[] = [+1, -1]`, `PosBit + NegBit = ZeroBit`),
 ||| ordered `NegBit < ZeroBit < PosBit` to match signed `BoxInt` channel splitting.
@@ -136,21 +106,18 @@ data SignedBit : Type where
   NegBit  : SignedBit
 
 public export
+signedBitRank : SignedBit -> Nat
+signedBitRank NegBit  = 0
+signedBitRank ZeroBit = 1
+signedBitRank PosBit  = 2
+
+public export
 Eq SignedBit where
-  ZeroBit == ZeroBit = True
-  PosBit  == PosBit  = True
-  NegBit  == NegBit  = True
-  _       == _       = False
+  (==) = eqBy signedBitRank
 
 public export
 Ord SignedBit where
-  compare NegBit  NegBit  = EQ
-  compare NegBit  _       = LT
-  compare _       NegBit  = GT
-  compare ZeroBit ZeroBit = EQ
-  compare ZeroBit PosBit  = LT
-  compare PosBit  ZeroBit = GT
-  compare PosBit  PosBit  = EQ
+  compare = compareBy signedBitRank
 
 public export
 Show SignedBit where
@@ -179,21 +146,14 @@ ZeroGroup SignedBit where
   hadamardWeight NegBit  NegBit  = PosBit
 
 public export
-MultisetLinear SignedBit SignedBit where
-  isUnitScalar = (== PosBit)
-  scaleWeight  = hadamardWeight
-  dotWeight    = hadamardWeight
-
-public export
 MultisetWeight SignedBit where
   oneWeight = PosBit
   mulWeight = hadamardWeight
 
 public export
-QuantumCarrier SignedBit where
-  peelQuantum ZeroBit = Nothing
-  peelQuantum PosBit  = Just (Left ZeroBit)
-  peelQuantum NegBit  = Just (Right ZeroBit)
+MultisetAlgebra SignedBit SignedBit where
+  scaleM = hadamardWeight
+  dotM   = hadamardWeight
 
 ||| Unsigned support / Z_2 parity multiplicity (`OneBit + OneBit = EmptyBit`).
 public export
@@ -202,17 +162,17 @@ data MultisetBit : Type where
   OneBit   : MultisetBit
 
 public export
+multisetBitRank : MultisetBit -> Nat
+multisetBitRank EmptyBit = 0
+multisetBitRank OneBit   = 1
+
+public export
 Eq MultisetBit where
-  EmptyBit == EmptyBit = True
-  OneBit   == OneBit   = True
-  _        == _        = False
+  (==) = eqBy multisetBitRank
 
 public export
 Ord MultisetBit where
-  compare EmptyBit EmptyBit = EQ
-  compare EmptyBit OneBit   = LT
-  compare OneBit   EmptyBit = GT
-  compare OneBit   OneBit   = EQ
+  compare = compareBy multisetBitRank
 
 public export
 Show MultisetBit where
@@ -232,28 +192,14 @@ ZeroGroup MultisetBit where
   hadamardWeight _      _      = EmptyBit
 
 public export
-MultisetLinear MultisetBit MultisetBit where
-  isUnitScalar = (== OneBit)
-  scaleWeight  = hadamardWeight
-  dotWeight    = hadamardWeight
-
-public export
 MultisetWeight MultisetBit where
   oneWeight = OneBit
   mulWeight = hadamardWeight
 
 public export
-QuantumCarrier MultisetBit where
-  peelQuantum EmptyBit = Nothing
-  peelQuantum OneBit   = Just (Left EmptyBit)
-
-||| Unified core multiset algebra shared by `Box v k` (at any nesting depth)
-||| and `RecBox c`: scalar scaling (`scaleM`) and inner pairing (`<.>`)
-||| extending the additive zero-pruning group (`zeroM`, `addM`, `negM`, `subM`).
-public export
-interface (ZeroGroup a, MultisetWeight c) => MultisetAlgebra c a | a where
-  scaleM : c -> a -> a
-  dotM   : a -> a -> c
+MultisetAlgebra MultisetBit MultisetBit where
+  scaleM = hadamardWeight
+  dotM   = hadamardWeight
 
 public export
 zeroM : ZeroGroup a => a
@@ -269,7 +215,7 @@ negM = negWeight
 
 public export
 subM : ZeroGroup a => a -> a -> a
-subM = subWeight
+subM x y = addWeight x (negWeight y)
 
 public export
 infixl 7 <.>
@@ -282,10 +228,10 @@ public export
 public export
 infixl 8 .*.
 
-||| Pointwise Hadamard product (`.*.`) across arbitrary nested `Box`es and `RecBox c`.
+||| Pointwise Hadamard product (`.*.`) over any `ZeroGroup` (scalars, nested `Box`, and `RecBox`).
 public export
-interface MultisetHadamard a b out | a, b where
-  (.*.) : a -> b -> out
+(.*.) : ZeroGroup a => a -> a -> a
+(.*.) = hadamardWeight
 
 public export
 infixl 7 ><
@@ -406,6 +352,31 @@ negSigned (PosZ k) = NegZ k
 negSigned (NegZ k) = PosZ k
 
 public export
+0 negSubS : (a, b : Nat) -> negSigned (subS a b) = subS b a
+negSubS Z     Z     = Refl
+negSubS (S _) Z     = Refl
+negSubS Z     (S _) = Refl
+negSubS (S a) (S b) = negSubS a b
+
+public export
+0 negSignedInvol : (x : SignedCoord) -> negSigned (negSigned x) = x
+negSignedInvol ZeroZ    = Refl
+negSignedInvol (PosZ _) = Refl
+negSignedInvol (NegZ _) = Refl
+
+public export
+0 negSignedDist : (x, y : SignedCoord) -> negSigned (addSigned x y) = addSigned (negSigned x) (negSigned y)
+negSignedDist ZeroZ    ZeroZ    = Refl
+negSignedDist ZeroZ    (PosZ _) = Refl
+negSignedDist ZeroZ    (NegZ _) = Refl
+negSignedDist (PosZ _) ZeroZ    = Refl
+negSignedDist (NegZ _) ZeroZ    = Refl
+negSignedDist (PosZ _) (PosZ _) = Refl
+negSignedDist (NegZ _) (NegZ _) = Refl
+negSignedDist (PosZ a) (NegZ b) = negSubS a b
+negSignedDist (NegZ a) (PosZ b) = negSubS b a
+
+public export
 0 addSignedSuccL : (x, y : SignedCoord) -> addSigned (succZ x) y = succZ (addSigned x y)
 addSignedSuccL ZeroZ ZeroZ        = Refl
 addSignedSuccL ZeroZ (PosZ _)     = Refl
@@ -424,15 +395,6 @@ addSignedSuccL (NegZ (S a)) (PosZ b) =
 addSignedSuccL (NegZ (S _)) (NegZ _) = Refl
 
 public export
-0 addSignedPredL : (x, y : SignedCoord) -> addSigned (predZ x) y = predZ (addSigned x y)
-addSignedPredL x y =
-  let h : (addSigned (succZ (predZ x)) y = succZ (addSigned (predZ x) y))
-      h = addSignedSuccL (predZ x) y
-      h' : (addSigned x y = succZ (addSigned (predZ x) y))
-      h' = replace {p = \t => addSigned t y = succZ (addSigned (predZ x) y)} (succPredInv x) h
-  in sym (trans (cong predZ h') (predSuccInv (addSigned (predZ x) y)))
-
-public export
 0 assocPos : (k : Nat) -> (y, z : SignedCoord)
         -> addSigned (PosZ k) (addSigned y z) = addSigned (addSigned (PosZ k) y) z
 assocPos Z y z =
@@ -446,39 +408,26 @@ assocPos (S k) y z =
   cong succZ (assocPos k y z)
 
 public export
-0 assocNeg : (k : Nat) -> (y, z : SignedCoord)
-        -> addSigned (NegZ k) (addSigned y z) = addSigned (addSigned (NegZ k) y) z
-assocNeg Z y z =
-  rewrite addSignedPredL ZeroZ (addSigned y z) in
-  rewrite addSignedPredL ZeroZ y in
-  rewrite addSignedPredL y z in Refl
-assocNeg (S k) y z =
-  rewrite addSignedPredL (NegZ k) (addSigned y z) in
-  rewrite addSignedPredL (NegZ k) y in
-  rewrite addSignedPredL (addSigned (NegZ k) y) z in
-  cong predZ (assocNeg k y z)
-
-public export
 0 addSignedAssoc : (x, y, z : SignedCoord)
               -> addSigned x (addSigned y z) = addSigned (addSigned x y) z
 addSignedAssoc ZeroZ    _ _ = Refl
 addSignedAssoc (PosZ k) y z = assocPos k y z
-addSignedAssoc (NegZ k) y z = assocNeg k y z
+addSignedAssoc (NegZ k) y z =
+  let h : (negSigned (addSigned (negSigned (NegZ k)) (addSigned (negSigned y) (negSigned z)))
+        = negSigned (addSigned (addSigned (negSigned (NegZ k)) (negSigned y)) (negSigned z)))
+      h = cong negSigned (assocPos k (negSigned y) (negSigned z))
+  in rewrite sym (negSignedInvol (addSigned (NegZ k) (addSigned y z))) in
+     rewrite sym (negSignedInvol (addSigned (addSigned (NegZ k) y) z)) in
+     rewrite negSignedDist (NegZ k) (addSigned y z) in
+     rewrite negSignedDist y z in
+     rewrite negSignedDist (addSigned (NegZ k) y) z in
+     rewrite negSignedDist (NegZ k) y in h
 
 public export
 0 addSignedInvLaw : (x : SignedCoord) -> addSigned x (negSigned x) = ZeroZ
 addSignedInvLaw ZeroZ    = Refl
 addSignedInvLaw (PosZ k) = subSDiag k
 addSignedInvLaw (NegZ k) = subSDiag k
-
-public export
-mulSigned : SignedCoord -> SignedCoord -> SignedCoord
-mulSigned ZeroZ    _        = ZeroZ
-mulSigned _        ZeroZ    = ZeroZ
-mulSigned (PosZ a) (PosZ b) = PosZ (a * S b + b)
-mulSigned (NegZ a) (NegZ b) = PosZ (a * S b + b)
-mulSigned (PosZ a) (NegZ b) = NegZ (a * S b + b)
-mulSigned (NegZ a) (PosZ b) = NegZ (a * S b + b)
 
 public export
 MonoidCoord SignedCoord where
@@ -506,7 +455,7 @@ intToSigned v =
 public export
 Num SignedCoord where
   (+) = addSigned
-  (*) = mulSigned
+  x * y = intToSigned (case signedToBoxInt x * signedToBoxInt y of MkBoxInt v => v)
   fromInteger = intToSigned
 
 public export
@@ -673,13 +622,3 @@ foldSpaceWithFin : {n : Nat} -> (Fin n -> SignedCoord -> a -> a) -> a -> Space n
 foldSpaceWithFin {n = Z}   _ acc []        = acc
 foldSpaceWithFin {n = S k} f acc (x :: xs) =
   foldSpaceWithFin (\i => f (FS i)) (f FZ x acc) xs
-
------------------------------------------------------------------------
--- 5. LINEAR READ-ONLY WITNESS (`PureObservation`)
------------------------------------------------------------------------
-
-||| Compile-time non-interference witness for read-only inspection of a linear state `1 uIn`:
-||| returns `1 uOut`, unrestricted projection `val : out`, and erased `0 same : uOut = uIn`.
-public export
-data PureObservation : {0 a : Type} -> (0 uIn : a) -> (out : Type) -> Type where
-  MkPureObs : (1 uOut : a) -> (val : out) -> (0 same : uOut = uIn) -> PureObservation uIn out

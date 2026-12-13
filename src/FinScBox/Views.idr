@@ -34,7 +34,7 @@ Show c => Show (AntiBoxView c) where
   show (PopRedBox   t r) = "PopRedBox(" ++ show t ++ ", " ++ show r ++ ")"
 
 public export
-antiBoxLoop : QuantumCarrier c => Nat -> RecBox c -> AntiBoxView c
+antiBoxLoop : MultisetWeight c => Nat -> RecBox c -> AntiBoxView c
 antiBoxLoop Z _ = EmptyVacuum
 antiBoxLoop (S rem) (MkRecBox BoxLeaf) = EmptyVacuum
 antiBoxLoop (S rem) (MkRecBox tree@(BoxNode _ _ _ _ _)) =
@@ -52,7 +52,7 @@ antiBoxLoop (S rem) (MkRecBox tree@(BoxNode _ _ _ _ _)) =
 
 ||| Total covering function peeling one `+1` Black or `-1` Red quantum from the minimum key.
 public export
-viewAsAntiBox : QuantumCarrier c => RecBox c -> AntiBoxView c
+viewAsAntiBox : MultisetWeight c => RecBox c -> AntiBoxView c
 viewAsAntiBox m@(MkRecBox tree) = antiBoxLoop (S (boxNodeCount tree)) m
 
 ------------------------------------------------------------------------
@@ -105,21 +105,18 @@ public export
 data WorkChannel = WorkSteps | WorkAnnih | WorkResL1
 
 public export
+workChannelRank : WorkChannel -> Nat
+workChannelRank WorkSteps = 0
+workChannelRank WorkAnnih = 1
+workChannelRank WorkResL1 = 2
+
+public export
 Eq WorkChannel where
-  WorkSteps == WorkSteps = True
-  WorkAnnih == WorkAnnih = True
-  WorkResL1 == WorkResL1 = True
-  _         == _         = False
+  (==) = eqBy workChannelRank
 
 public export
 Ord WorkChannel where
-  compare WorkSteps WorkSteps = EQ
-  compare WorkSteps _         = LT
-  compare _         WorkSteps = GT
-  compare WorkAnnih WorkAnnih = EQ
-  compare WorkAnnih WorkResL1 = LT
-  compare WorkResL1 WorkAnnih = GT
-  compare WorkResL1 WorkResL1 = EQ
+  compare = compareBy workChannelRank
 
 public export
 Show WorkChannel where

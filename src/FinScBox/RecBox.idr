@@ -75,21 +75,18 @@ public export
 data SupportChannel = SuppNnz | SuppMass | SuppMaxDeg
 
 public export
+supportChannelRank : SupportChannel -> Nat
+supportChannelRank SuppNnz    = 0
+supportChannelRank SuppMass   = 1
+supportChannelRank SuppMaxDeg = 2
+
+public export
 Eq SupportChannel where
-  SuppNnz    == SuppNnz    = True
-  SuppMass   == SuppMass   = True
-  SuppMaxDeg == SuppMaxDeg = True
-  _          == _          = False
+  (==) = eqBy supportChannelRank
 
 public export
 Ord SupportChannel where
-  compare SuppNnz    SuppNnz    = EQ
-  compare SuppNnz    _          = LT
-  compare _          SuppNnz    = GT
-  compare SuppMass   SuppMass   = EQ
-  compare SuppMass   SuppMaxDeg = LT
-  compare SuppMaxDeg SuppMass   = GT
-  compare SuppMaxDeg SuppMaxDeg = EQ
+  compare = compareBy supportChannelRank
 
 public export
 Show SupportChannel where
@@ -322,7 +319,11 @@ recBoxNonZeroCount (MkRecBox b) = boxNonZeroCount b
 ||| Scalar scaling (`scaleM`): scales all top-level multiplicities by `s : c`.
 public export
 scaleRecBox : MultisetWeight c => c -> RecBox c -> RecBox c
-scaleRecBox s (MkRecBox b) = MkRecBox (scaleBox s b)
+scaleRecBox _ (MkRecBox BoxLeaf) = emptyRecBox
+scaleRecBox s m@(MkRecBox b) =
+  if isZero s then emptyRecBox
+  else if s == oneWeight then m
+  else MkRecBox (mapPruneBox (mulWeight s) b)
 
 ||| Pointwise Hadamard Masking (`.*.`): intersects shared keys, multiplying their weights.
 public export
@@ -332,7 +333,10 @@ hadamardRecBox (MkRecBox b1) (MkRecBox b2) = MkRecBox (hadamardBox b1 b2)
 ||| Inner Product / Weight Projection (`<.>`): sums `mulWeight w1 w2` over matching keys into `c`.
 public export
 dotRecBox : MultisetWeight c => RecBox c -> RecBox c -> c
-dotRecBox (MkRecBox b1) (MkRecBox b2) = dotBox b1 b2
+dotRecBox (MkRecBox b1) (MkRecBox b2) =
+  if boxHeight b1 <= boxHeight b2
+    then foldBox (\k, w1, acc => addWeight acc (mulWeight w1 (lookupBox k b2))) zeroWeight b1
+    else foldBox (\k, w2, acc => addWeight acc (mulWeight (lookupBox k b1) w2)) zeroWeight b2
 
 ||| Total Weight / Cardinality (`totalMassRecBox`): sums all active weights in `c`.
 public export
@@ -495,10 +499,6 @@ public export
 MultisetWeight c => MultisetAlgebra c (RecBox c) where
   scaleM = scaleRecBox
   dotM   = dotRecBox
-
-public export
-MultisetWeight c => MultisetHadamard (RecBox c) (RecBox c) (RecBox c) where
-  (.*.) = hadamardRecBox
 
 public export
 MultisetWeight c => MultisetOuter (RecBox c) (RecBox c) (RecBox c) where

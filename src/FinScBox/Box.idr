@@ -486,12 +486,12 @@ subBox = mergeBox True
 
 ||| Pointwise scalar multiplication by `s : c`, annihilating on `isZero s` and fast-pathing unit scalars.
 public export
-scaleBox : MultisetLinear c v => c -> Box v k -> Box v k
+scaleBox : MultisetAlgebra c v => c -> Box v k -> Box v k
 scaleBox _ BoxLeaf = BoxLeaf
 scaleBox s t =
   if isZero s then BoxLeaf
-  else if isUnitScalar {c} {v} s then t
-  else mapPruneBox (scaleWeight s) t
+  else if s == oneWeight then t
+  else mapPruneBox (scaleM s) t
 
 ||| Total signed payload (`sum_k w_k`) across all active coordinates.
 public export
@@ -585,15 +585,15 @@ hadamardBox t1@(BoxNode h1 _ _ _ _) t2@(BoxNode h2 _ _ _ _) =
            else hadamardSplitBox True t2 t1
 
 ||| Canonical inner product (`A <.> B`) returning scalar multiplicity weight `c`,
-||| folding over the smaller-height tree while preserving `dotWeight w1 w2` operand order.
+||| folding over the smaller-height tree while preserving `dotM w1 w2` operand order.
 public export
-dotBox : Ord k => MultisetLinear c v => Box v k -> Box v k -> c
+dotBox : Ord k => MultisetAlgebra c v => Box v k -> Box v k -> c
 dotBox BoxLeaf _ = zeroWeight
 dotBox _ BoxLeaf = zeroWeight
 dotBox t1@(BoxNode h1 _ _ _ _) t2@(BoxNode h2 _ _ _ _) =
   if h1 <= h2
-    then foldBox (\k, w1, acc => addWeight acc (dotWeight w1 (lookupBox k t2))) zeroWeight t1
-    else foldBox (\k, w2, acc => addWeight acc (dotWeight (lookupBox k t1) w2)) zeroWeight t2
+    then foldBox (\k, w1, acc => addWeight acc (dotM w1 (lookupBox k t2))) zeroWeight t1
+    else foldBox (\k, w2, acc => addWeight acc (dotM (lookupBox k t1) w2)) zeroWeight t2
 
 ||| Generalized all-pairs box multiplication (`pairBoxWith`):
 ||| Pairs every active `(k1, w1)` in `t1` with every active `(k2, w2)` in `t2`,
@@ -666,12 +666,6 @@ Ord k => ZeroGroup v => ZeroGroup (Box v k) where
   hadamardWeight = hadamardBox
 
 public export
-Ord k => MultisetLinear c v => MultisetLinear c (Box v k) where
-  isUnitScalar   = isUnitScalar {c} {v}
-  scaleWeight    = scaleBox
-  dotWeight      = dotBox
-
-public export
 Ord k => ZeroGroup v => Semigroup (Box v k) where
   (<+>) = unionBox
 
@@ -680,24 +674,20 @@ Ord k => ZeroGroup v => Monoid (Box v k) where
   neutral = BoxLeaf
 
 public export
-Ord k => MultisetLinear c v => MultisetWeight c => MultisetAlgebra c (Box v k) where
+Ord k => MultisetAlgebra c v => MultisetAlgebra c (Box v k) where
   scaleM = scaleBox
   dotM   = dotBox
-
-public export
-Ord k => ZeroGroup v => MultisetHadamard (Box v k) (Box v k) (Box v k) where
-  (.*.) = hadamardBox
 
 ||| Parent-child nested outer product (`tensorNested`): maps each outer key `a` of `u`
 ||| to the inner box `scaleBox (u[a]) w` (pruning zero rows in O(|u| |w|)).
 public export
-tensorNested : Ord b => MultisetLinear c v => Box c a -> Box v b -> Box (Box v b) a
+tensorNested : Ord b => MultisetAlgebra c v => Box c a -> Box v b -> Box (Box v b) a
 tensorNested BoxLeaf _ = BoxLeaf
 tensorNested _ BoxLeaf = BoxLeaf
 tensorNested u w       = mapPruneBox (\alpha => scaleBox alpha w) u
 
 public export
-Ord b => MultisetLinear c v => MultisetOuter (Box c a) (Box v b) (Box (Box v b) a) where
+Ord b => MultisetAlgebra c v => MultisetOuter (Box c a) (Box v b) (Box (Box v b) a) where
   (><) = tensorNested
 
 public export
@@ -855,9 +845,9 @@ maskByNestedBox t@(BoxNode ht _ _ _ _) mask@(BoxNode hm _ _ _ _) =
     then mapPruneWithKeyBox (\r, row => maskByBox row (lookupBox r mask)) t
     else mapPruneWithKeyBox (\r, mRow => maskByBox (lookupBox r t) mRow) mask
 
-||| Right linear action `(M v)_r = dotBox M[r] v` over any `MultisetLinear c u` column space.
+||| Right linear action `(M v)_r = dotBox M[r] v` over any `MultisetAlgebra c u` column space.
 public export
-actNestedR : Ord b => MultisetLinear c u => Box (Box u b) a -> Box u b -> Box c a
+actNestedR : Ord b => MultisetAlgebra c u => Box (Box u b) a -> Box u b -> Box c a
 actNestedR _ BoxLeaf = BoxLeaf
 actNestedR m v       = mapPruneBox (\row => dotBox row v) m
 
@@ -878,7 +868,7 @@ transposeNested = foldNestedBox (\r, c, w, acc => addAtNestedBox c r w acc) BoxL
 
 ||| Non-commutative matrix composition via parent-child nesting (`[a][b] * [b][d] -> [a][d]`).
 public export
-composeNested : Ord b => Ord d => MultisetLinear c v =>
+composeNested : Ord b => Ord d => MultisetAlgebra c v =>
                 Box (Box c b) a -> Box (Box v d) b -> Box (Box v d) a
 composeNested BoxLeaf _ = BoxLeaf
 composeNested _ BoxLeaf = BoxLeaf
@@ -891,7 +881,7 @@ composeNested m n =
                    case acc of
                      BoxLeaf => scaleBox w rowN
                      _       => if hr <= 3
-                                  then foldBox (\c, w2, rowAcc => addAtKeyBox c (scaleWeight w w2) rowAcc) acc rowN
+                                  then foldBox (\c, w2, rowAcc => addAtKeyBox c (scaleM w w2) rowAcc) acc rowN
                                   else unionBox acc (scaleBox w rowN))
             BoxLeaf rowM)
     m
@@ -959,18 +949,18 @@ kroneckerNested = pairNestedWith (,) (,)
 
 ||| Nested matrix commutator `[A, B] = A * B - B * A`.
 public export
-commutatorNested : Ord k => MultisetLinear c c => Box (Box c k) k -> Box (Box c k) k -> Box (Box c k) k
+commutatorNested : Ord k => MultisetAlgebra c c => Box (Box c k) k -> Box (Box c k) k -> Box (Box c k) k
 commutatorNested a b = subBox (composeNested a b) (composeNested b a)
 
 ||| Nested matrix anticommutator `{A, B} = A * B + B * A`.
 public export
-anticommuteNested : Ord k => MultisetLinear c c => Box (Box c k) k -> Box (Box c k) k -> Box (Box c k) k
+anticommuteNested : Ord k => MultisetAlgebra c c => Box (Box c k) k -> Box (Box c k) k -> Box (Box c k) k
 anticommuteNested a b = unionBox (composeNested a b) (composeNested b a)
 
 ||| Ordered `composeNested` product `linkAt (path 0) (path 1) * ... * linkAt (path m) (path (S m))`
 ||| along a `(S m)`-step discrete path `path : Fin (S (S m)) -> k`.
 public export
-composePathNested : {m : Nat} -> Ord a => MultisetLinear c c =>
+composePathNested : {m : Nat} -> Ord a => MultisetAlgebra c c =>
                     (k -> k -> Box (Box c a) a) ->
                     (Fin (S (S m)) -> k) ->
                     Box (Box c a) a
@@ -981,7 +971,7 @@ composePathNested {m = S r} linkAt path =
 
 ||| Translates both parent and child keys by every `(d, w)` offset in `stencil` (`O(N)` when order-preserving).
 public export
-shiftConvolveNested : Ord k => MonoidCoord k => MultisetLinear c v =>
+shiftConvolveNested : Ord k => MonoidCoord k => MultisetAlgebra c v =>
                       Box (Box v k) k -> Box c k -> Box (Box v k) k
 shiftConvolveNested BoxLeaf _ = BoxLeaf
 shiftConvolveNested _ BoxLeaf = BoxLeaf
