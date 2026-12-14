@@ -198,7 +198,7 @@ mutual
 public export
 compareRecBox : MultisetWeight c => RecBox c -> RecBox c -> Ordering
 compareRecBox m1 m2 =
-  case compareRecBoxGo (Just 16) 4 m1 m2 of
+  case compareRecBoxGo (Just 32) 6 m1 m2 of
     Just ord => ord
     Nothing  => fromMaybe EQ (compareRecBoxGo Nothing (max (recBoxDepth m1) (recBoxDepth m2)) m1 m2)
 
@@ -368,6 +368,17 @@ extractSignedWrap expectedW m =
 public export
 extractWrapRecBox : MultisetWeight c => RecBox c -> Maybe (RecBox c)
 extractWrapRecBox = extractSignedWrap oneWeight
+
+||| Exact partial left-inverse of `balancedDipoleRecBox`: extracts `(a, b)` from `{ a : +1, b : -1 }`.
+public export
+extractBalancedDipoleRecBox : MultisetWeight c => RecBox c -> Maybe (RecBox c, RecBox c)
+extractBalancedDipoleRecBox (MkRecBox b) = do
+  ((k1, c1), (k2, c2)) <- extractBoxPair b
+  if c1 == oneWeight && c2 == negWeight oneWeight
+    then Just (k1, k2)
+    else if c2 == oneWeight && c1 == negWeight oneWeight
+      then Just (k2, k1)
+      else Nothing
 
 ||| Extracts a 2-entry `RecBox c` with outer weights `(outer1, outer2)` (in either key order)
 ||| whose inner entries are signed wraps with weights `(inner1, inner2)`.

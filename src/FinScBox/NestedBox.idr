@@ -313,14 +313,33 @@ public export
 halfCommutatorNested : Ord k => Box (Box BoxInt k) k -> Box (Box BoxInt k) k -> Box (Box BoxInt k) k
 halfCommutatorNested a b = mapPruneNestedBox tdiv2Box (commutatorNested a b)
 
-||| Coupled `(Fin 2, Fin 2)` Kronecker identity and closed 3-generator antisymmetric commutator basis
-||| (`commGen0^2 = commGen1^2 = commGen2^2 = -commId4`, cyclic under `halfCommutatorNested`).
+||| Coupled 2-key Kronecker identity `(I_2 (x) I_2)` over any key pairing `pairK : k1 -> k1 -> k2`.
 public export
-commId4, commGen0, commGen1, commGen2 : Box (Box BoxInt (Fin 2, Fin 2)) (Fin 2, Fin 2)
-commId4  = kroneckerNested (twoKeyId FZ (FS FZ))          (twoKeyId FZ (FS FZ))
-commGen0 = kroneckerNested (negM (twoKeySkew FZ (FS FZ))) (twoKeyDiag FZ (FS FZ))
-commGen1 = kroneckerNested (twoKeyId FZ (FS FZ))          (twoKeySkew FZ (FS FZ))
-commGen2 = kroneckerNested (twoKeySkew FZ (FS FZ))        (twoKeySwap FZ (FS FZ))
+coupledTwoKeyId : Ord k1 => Ord k2 => (k1 -> k1 -> k2) -> k1 -> k1 -> Box (Box BoxInt k2) k2
+coupledTwoKeyId pairK k0 k1 =
+  let i2 = twoKeyId k0 k1
+  in pairNestedWith pairK pairK i2 i2
+
+||| Primary dipole-coupled antisymmetric generator `(-J_2) (x) dLink` over `pairK`.
+public export
+coupledDipoleGen :
+  Ord k1 => Ord k2 =>
+  (k1 -> k1 -> k2) -> k1 -> k1 ->
+  Box (Box BoxInt k1) k1 ->
+  Box (Box BoxInt k2) k2
+coupledDipoleGen pairK k0 k1 dLink =
+  pairNestedWith pairK pairK (negM (twoKeySkew k0 k1)) dLink
+
+||| Dual dipole-flux coupled antisymmetric generator `(dLink * dLink) (x) jLink` over `pairK`.
+public export
+coupledFluxGen :
+  Ord k1 => Ord k2 =>
+  (k1 -> k1 -> k2) ->
+  Box (Box BoxInt k1) k1 ->
+  Box (Box BoxInt k1) k1 ->
+  Box (Box BoxInt k2) k2
+coupledFluxGen pairK dLink jLink =
+  pairNestedWith pairK pairK (composeNested dLink dLink) jLink
 
 ||| Decides whether `m == transposeNested m`.
 public export
