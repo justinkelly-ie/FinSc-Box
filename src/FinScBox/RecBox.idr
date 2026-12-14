@@ -100,9 +100,8 @@ SupportStats : Type
 SupportStats = Box BoxInt SupportChannel
 
 public export
-suppNnz, suppMass, suppMaxDeg : SupportStats -> Nat
+suppNnz, suppMaxDeg : SupportStats -> Nat
 suppNnz    = boxToNat . lookupBox SuppNnz
-suppMass   = boxToNat . lookupBox SuppMass
 suppMaxDeg = boxToNat . lookupBox SuppMaxDeg
 
 public export

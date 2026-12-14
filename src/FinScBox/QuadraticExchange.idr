@@ -11,22 +11,10 @@ import FinScBox.Interfaces
 -- via Wildberger's parametric Pythagorean triples `(m^2 - 1, 2m, m^2 + 1)`.
 ------------------------------------------------------------------------
 
-||| Result of a local 2-body conservative quadratic exchange on `(pA, pB, u)`.
+||| Post-exchange triple `(valA, valB, valU)` of a local 2-body conservative quadratic exchange on `(pA, pB, u)`.
 public export
-record QuadraticPairResult where
-  constructor MkQuadraticPairResult
-  valA : BoxInt
-  valB : BoxInt
-  valU : BoxInt
-
-public export
-Eq QuadraticPairResult where
-  a == b = a.valA == b.valA && a.valB == b.valB && a.valU == b.valU
-
-public export
-Show QuadraticPairResult where
-  show r =
-    "QuadraticPairResult(" ++ show r.valA ++ ", " ++ show r.valB ++ ", " ++ show r.valU ++ ")"
+QuadraticPairResult : Type
+QuadraticPairResult = (BoxInt, BoxInt, BoxInt)
 
 public export
 sqPairBox : BoxInt -> BoxInt -> BoxInt
@@ -145,14 +133,14 @@ exchangeQuadraticTriple : QuadraticTriple -> (pA, pB, u : BoxInt) -> QuadraticPa
 exchangeQuadraticTriple (MkQuadraticTriple aCoef bCoef rDen) pA pB u =
   let dDiff = pB - pA
   in if (boxIsZero dDiff && boxIsZero u) || bCoef == 0 || rDen <= 0
-       then MkQuadraticPairResult pA pB u
+       then (pA, pB, u)
        else
          let sSum     = pA + pB
              numD     = aCoef * dDiff + bCoef * u
              numU     = aCoef * u - bCoef * dDiff
              eOld     = sqPairBox dDiff u
              (dN, uN) = pythChoosePair sSum dDiff numD numU rDen eOld
-         in MkQuadraticPairResult (tdiv2Box (sSum - dN)) (tdiv2Box (sSum + dN)) uN
+         in (tdiv2Box (sSum - dN), tdiv2Box (sSum + dN), uN)
 
 ||| Single-step (`y = 1`) parametric `(m^2 - 1, 2m, m^2 + 1)` integer quadratic exchange
 ||| on `(pA, pB, u)` for any `m >= 2`, preserving `pA + pB` and bounding `2*(pA^2 + pB^2) + u^2`.

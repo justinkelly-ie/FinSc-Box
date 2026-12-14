@@ -246,11 +246,6 @@ public export
 scaleDivPruneNested : Ord b => (den, minCut : BoxInt) -> Box (Box BoxInt b) a -> Box (Box BoxInt b) a
 scaleDivPruneNested = mulDivPruneNested 1
 
-||| Prunes leaf magnitudes strictly below `minCut` across a nested `Box (Box BoxInt b) a`.
-public export
-pruneMinNested : Ord b => BoxInt -> Box (Box BoxInt b) a -> Box (Box BoxInt b) a
-pruneMinNested = mulDivPruneNested 1 1
-
 public export
 detRowsCols : Ord k => ZeroGroup v => Num v => Neg v =>
               Nat -> Box MultisetBit k -> Box MultisetBit k -> Box (Box v k) k -> v
@@ -304,6 +299,28 @@ addAtMirroredEdge mirror u v w m =
 public export
 fromListMirroredNested : Ord k => ZeroGroup v => (v -> v) -> List (k, k, v) -> Box (Box v k) k
 fromListMirroredNested mirror = foldl (\acc, (u, v, w) => addAtMirroredEdge mirror u v w acc) BoxLeaf
+
+||| Coordinate-free 2-key planar nested-`Box` basis `{I_2, D_2, S_2, J_2}` over any `Ord k`.
+public export
+twoKeyId, twoKeyDiag, twoKeySwap, twoKeySkew : Ord k => k -> k -> Box (Box BoxInt k) k
+twoKeyId   k0 k1 = singletonNestedBox k0 k0 (MkBoxInt 1) <+> singletonNestedBox k1 k1 (MkBoxInt 1)
+twoKeyDiag k0 k1 = singletonNestedBox k0 k0 (MkBoxInt 1) <+> singletonNestedBox k1 k1 (MkBoxInt (-1))
+twoKeySwap k0 k1 = setMirroredEdge id        k0 k1 (MkBoxInt 1)    BoxLeaf
+twoKeySkew k0 k1 = setMirroredEdge negWeight k0 k1 (MkBoxInt (-1)) BoxLeaf
+
+||| Exact half-commutator `tdiv2Box ([A, B])` over any nested `Box (Box BoxInt k) k`.
+public export
+halfCommutatorNested : Ord k => Box (Box BoxInt k) k -> Box (Box BoxInt k) k -> Box (Box BoxInt k) k
+halfCommutatorNested a b = mapPruneNestedBox tdiv2Box (commutatorNested a b)
+
+||| Coupled `(Fin 2, Fin 2)` Kronecker identity and closed 3-generator antisymmetric commutator basis
+||| (`commGen0^2 = commGen1^2 = commGen2^2 = -commId4`, cyclic under `halfCommutatorNested`).
+public export
+commId4, commGen0, commGen1, commGen2 : Box (Box BoxInt (Fin 2, Fin 2)) (Fin 2, Fin 2)
+commId4  = kroneckerNested (twoKeyId FZ (FS FZ))          (twoKeyId FZ (FS FZ))
+commGen0 = kroneckerNested (negM (twoKeySkew FZ (FS FZ))) (twoKeyDiag FZ (FS FZ))
+commGen1 = kroneckerNested (twoKeyId FZ (FS FZ))          (twoKeySkew FZ (FS FZ))
+commGen2 = kroneckerNested (twoKeySkew FZ (FS FZ))        (twoKeySwap FZ (FS FZ))
 
 ||| Decides whether `m == transposeNested m`.
 public export
