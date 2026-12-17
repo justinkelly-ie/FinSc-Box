@@ -71,43 +71,19 @@ mutual
   boxNestedDepth (BoxNode _ l k _ r) =
     max (max (boxNestedDepth l) (boxNestedDepth r)) (recBoxDepth k)
 
-public export
-data SupportChannel = SuppNnz | SuppMass | SuppMaxDeg
-
-public export
-supportChannelRank : SupportChannel -> Nat
-supportChannelRank SuppNnz    = 0
-supportChannelRank SuppMass   = 1
-supportChannelRank SuppMaxDeg = 2
-
-public export
-Eq SupportChannel where
-  (==) = eqBy supportChannelRank
-
-public export
-Ord SupportChannel where
-  compare = compareBy supportChannelRank
-
-public export
-Show SupportChannel where
-  show SuppNnz    = "nnz"
-  show SuppMass   = "mass"
-  show SuppMaxDeg = "maxDeg"
-
-||| Single-pass support invariants keyed over `SupportChannel` (`nnz`, `mass`, `maxDeg`).
+||| Single-pass support invariants keyed over `Fin 3` (`0 = nnz`, `1 = mass`, `2 = maxDeg`).
 public export
 SupportStats : Type
-SupportStats = Box BoxInt SupportChannel
+SupportStats = Box BoxInt (Fin 3)
 
 public export
 suppNnz, suppMaxDeg : SupportStats -> Nat
-suppNnz    = boxToNat . lookupBox SuppNnz
-suppMaxDeg = boxToNat . lookupBox SuppMaxDeg
+suppNnz    = boxToNat . lookupBox FZ
+suppMaxDeg = boxToNat . lookupBox (FS (FS FZ))
 
 public export
 mkSupportStats : (nnz, mass, maxDeg : Nat) -> SupportStats
-mkSupportStats n m d =
-  setBox SuppNnz (cast n) (setBox SuppMass (cast m) (singletonBox SuppMaxDeg (cast d)))
+mkSupportStats n m d = fromSeqBox {n = 3} [cast n, cast m, cast d]
 
 ||| Polymorphic single-pass AVL fold updating `nnz`, `totalMass`, and `maxDeg` across
 ||| any `MultisetWeight c` carrier (`BoxInt`, `SignedBit`, or `MultisetBit`).
@@ -133,7 +109,23 @@ collectSupportStats (MkRecBox rootB) = collectBox rootB
                                        _       => max (boxHeight innerBox) (maxWeightInBox (boxNestedDepth innerBox) innerBox)
           selfNnz   = the Nat (if isZero w then 0 else 1)
           mergedMax = max (suppMaxDeg lStats) (max childDeg (suppMaxDeg rStats))
-      in setBox SuppMaxDeg (cast mergedMax) (lStats <+> mkSupportStats selfNnz absW 0 <+> rStats)
+      in setBox (FS (FS FZ)) (cast mergedMax) (lStats <+> mkSupportStats selfNnz absW 0 <+> rStats)
+
+mutual
+  ||| Zero-allocation structural fast path when two `RecBox c` trees share identical AVL shape.
+  public export
+  sameShapeRecBoxEqual : MultisetWeight c => RecBox c -> RecBox c -> Bool
+  sameShapeRecBoxEqual (MkRecBox b1) (MkRecBox b2) = sameShapeRecBoxTreeEqual b1 b2
+
+  public export
+  sameShapeRecBoxTreeEqual : MultisetWeight c => Box c (RecBox c) -> Box c (RecBox c) -> Bool
+  sameShapeRecBoxTreeEqual BoxLeaf BoxLeaf = True
+  sameShapeRecBoxTreeEqual (BoxNode h1 l1 k1 w1 r1) (BoxNode h2 l2 k2 w2 r2) =
+    h1 == h2 && w1 == w2 &&
+    sameShapeRecBoxEqual k1 k2 &&
+    sameShapeRecBoxTreeEqual l1 l2 &&
+    sameShapeRecBoxTreeEqual r1 r2
+  sameShapeRecBoxTreeEqual _ _ = False
 
 -- Incremental left-spine comparison avoiding per-comparison `List` flattening.
 -- Uses lexicographic function order defaulting missing keys to `zeroWeight`,
@@ -146,10 +138,45 @@ mutual
     case (extractScalarKeyRecBox m1, extractScalarKeyRecBox m2) of
       (Just w1, Just w2) => Just (compare w1 w2)
       _ =>
-        let stepFuel = case probeCap of
-                         Just cap => cap
-                         Nothing  => S (boxNodeCount b1 + boxNodeCount b2)
-        in compareZipperRecBoxGo probeCap depthFuel stepFuel (pushLeftBox b1 BZNil) (pushLeftBox b2 BZNil)
+        case compareSameShapeTree probeCap depthFuel b1 b2 of
+          Just ord => Just ord
+          Nothing  =>
+            let stepFuel = case probeCap of
+                             Just cap => cap
+                             Nothing  => S (boxNodeCount b1 + boxNodeCount b2)
+            in compareZipperRecBoxGo probeCap depthFuel stepFuel (pushLeftBox b1 BZNil) (pushLeftBox b2 BZNil)
+
+  public export
+  compareSameShapeTree : MultisetWeight c =>
+                         Maybe Nat ->
+                         Nat ->
+                         Box c (RecBox c) ->
+                         Box c (RecBox c) ->
+                         Maybe Ordering
+  compareSameShapeTree _ _ BoxLeaf BoxLeaf = Just EQ
+  compareSameShapeTree probeCap (S rem) (BoxNode h1 l1 k1 w1 r1) (BoxNode h2 l2 k2 w2 r2) =
+    if h1 /= h2 || boxHeight l1 /= boxHeight l2 || boxHeight r1 /= boxHeight r2
+      then Nothing
+      else case compareSameShapeTree probeCap (S rem) l1 l2 of
+             Nothing  => Nothing
+             Just LT  => Just LT
+             Just GT  => Just GT
+             Just EQ  =>
+               case compareRecBoxGo probeCap rem k1 k2 of
+                 Nothing  => Nothing
+                 Just EQ  =>
+                   case compare w1 w2 of
+                     EQ  => compareSameShapeTree probeCap (S rem) r1 r2
+                     ord => Just ord
+                 Just LT  =>
+                   case compare w1 zeroWeight of
+                     EQ  => Nothing
+                     ord => Just ord
+                 Just GT  =>
+                   case compare zeroWeight w2 of
+                     EQ  => Nothing
+                     ord => Just ord
+  compareSameShapeTree _ _ _ _ = Nothing
 
   public export
   compareZipperRecBoxGo : MultisetWeight c =>
@@ -201,22 +228,6 @@ compareRecBox m1 m2 =
   case compareRecBoxGo (Just 32) 6 m1 m2 of
     Just ord => ord
     Nothing  => fromMaybe EQ (compareRecBoxGo Nothing (max (recBoxDepth m1) (recBoxDepth m2)) m1 m2)
-
-mutual
-  ||| Zero-allocation structural fast path when two `RecBox c` trees share identical AVL shape.
-  public export
-  sameShapeRecBoxEqual : MultisetWeight c => RecBox c -> RecBox c -> Bool
-  sameShapeRecBoxEqual (MkRecBox b1) (MkRecBox b2) = sameShapeRecBoxTreeEqual b1 b2
-
-  public export
-  sameShapeRecBoxTreeEqual : MultisetWeight c => Box c (RecBox c) -> Box c (RecBox c) -> Bool
-  sameShapeRecBoxTreeEqual BoxLeaf BoxLeaf = True
-  sameShapeRecBoxTreeEqual (BoxNode h1 l1 k1 w1 r1) (BoxNode h2 l2 k2 w2 r2) =
-    h1 == h2 && w1 == w2 &&
-    sameShapeRecBoxEqual k1 k2 &&
-    sameShapeRecBoxTreeEqual l1 l2 &&
-    sameShapeRecBoxTreeEqual r1 r2
-  sameShapeRecBoxTreeEqual _ _ = False
 
 public export
 MultisetWeight c => Eq (RecBox c) where

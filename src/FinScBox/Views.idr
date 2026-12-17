@@ -101,44 +101,20 @@ interactChannels d = subM (posChannel d) (negChannel d)
 -- 3. STREAMING PEEL-WORK REDUCTIONS (`Time = Peeling Work`)
 ------------------------------------------------------------------------
 
-public export
-data WorkChannel = WorkSteps | WorkAnnih | WorkResL1
-
-public export
-workChannelRank : WorkChannel -> Nat
-workChannelRank WorkSteps = 0
-workChannelRank WorkAnnih = 1
-workChannelRank WorkResL1 = 2
-
-public export
-Eq WorkChannel where
-  (==) = eqBy workChannelRank
-
-public export
-Ord WorkChannel where
-  compare = compareBy workChannelRank
-
-public export
-Show WorkChannel where
-  show WorkSteps = "steps"
-  show WorkAnnih = "annih"
-  show WorkResL1 = "L1"
-
-||| Streaming quantum-peeling work summary keyed over `WorkChannel`.
+||| Streaming quantum-peeling work summary keyed over `Fin 3` (`0 = steps`, `1 = annih`, `2 = resL1`).
 public export
 StreamWorkReport : Type
-StreamWorkReport = Box BoxInt WorkChannel
+StreamWorkReport = Box BoxInt (Fin 3)
 
 public export
 swWorkSteps, swAnnihilations, swResidualL1 : StreamWorkReport -> Nat
-swWorkSteps     = boxToNat . lookupBox WorkSteps
-swAnnihilations = boxToNat . lookupBox WorkAnnih
-swResidualL1    = boxToNat . lookupBox WorkResL1
+swWorkSteps     = boxToNat . lookupBox FZ
+swAnnihilations = boxToNat . lookupBox (FS FZ)
+swResidualL1    = boxToNat . lookupBox (FS (FS FZ))
 
 public export
 mkStreamWorkReport : (steps, annih, resL1 : Nat) -> StreamWorkReport
-mkStreamWorkReport s a l =
-  setBox WorkSteps (cast s) (setBox WorkAnnih (cast a) (singletonBox WorkResL1 (cast l)))
+mkStreamWorkReport s a l = fromSeqBox {n = 3} [cast s, cast a, cast l]
 
 ||| Exact `O(tree-size)` structural peel-step counter over `RecBox c`.
 public export
@@ -173,4 +149,4 @@ streamMergeWorkRecBox a b =
       resM   = totalL1RecBox merged
       rawL1  = swResidualL1 rSum
       annih  = half (minus rawL1 resM)
-  in (merged, setBox WorkAnnih (cast annih) (setBox WorkResL1 (cast resM) rSum))
+  in (merged, setBox (FS FZ) (cast annih) (setBox (FS (FS FZ)) (cast resM) rSum))
