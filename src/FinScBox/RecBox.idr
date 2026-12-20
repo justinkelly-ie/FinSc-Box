@@ -127,9 +127,18 @@ mutual
     sameShapeRecBoxTreeEqual r1 r2
   sameShapeRecBoxTreeEqual _ _ = False
 
+||| Outer AVL skeleton equality via cached heights only (keys and weights are not inspected).
+public export
+sameOuterShapeBox : Box v k -> Box v k -> Bool
+sameOuterShapeBox BoxLeaf BoxLeaf = True
+sameOuterShapeBox (BoxNode h1 l1 _ _ r1) (BoxNode h2 l2 _ _ r2) =
+  h1 == h2 && sameOuterShapeBox l1 l2 && sameOuterShapeBox r1 r2
+sameOuterShapeBox _ _ = False
+
 -- Incremental left-spine comparison avoiding per-comparison `List` flattening.
 -- Uses lexicographic function order defaulting missing keys to `zeroWeight`,
 -- ensuring signed total order across Laurent keys (`... < -2 < -1 < 0 < +1 < +2 < ...`).
+-- Same-skeleton operands are compared by one aligned in-order walk (no zipper, no restart).
 mutual
   public export
   compareRecBoxGo : MultisetWeight c => Maybe Nat -> Nat -> RecBox c -> RecBox c -> Maybe Ordering
@@ -138,7 +147,7 @@ mutual
     case (extractScalarKeyRecBox m1, extractScalarKeyRecBox m2) of
       (Just w1, Just w2) => Just (compare w1 w2)
       _ =>
-        case compareSameShapeTree probeCap depthFuel b1 b2 of
+        case (if sameOuterShapeBox b1 b2 then compareSameShapeTree probeCap depthFuel b1 b2 else Nothing) of
           Just ord => Just ord
           Nothing  =>
             let stepFuel = case probeCap of
@@ -154,28 +163,24 @@ mutual
                          Box c (RecBox c) ->
                          Maybe Ordering
   compareSameShapeTree _ _ BoxLeaf BoxLeaf = Just EQ
-  compareSameShapeTree probeCap (S rem) (BoxNode h1 l1 k1 w1 r1) (BoxNode h2 l2 k2 w2 r2) =
-    if h1 /= h2 || boxHeight l1 /= boxHeight l2 || boxHeight r1 /= boxHeight r2
-      then Nothing
-      else case compareSameShapeTree probeCap (S rem) l1 l2 of
-             Nothing  => Nothing
-             Just LT  => Just LT
-             Just GT  => Just GT
-             Just EQ  =>
-               case compareRecBoxGo probeCap rem k1 k2 of
-                 Nothing  => Nothing
-                 Just EQ  =>
-                   case compare w1 w2 of
-                     EQ  => compareSameShapeTree probeCap (S rem) r1 r2
-                     ord => Just ord
-                 Just LT  =>
-                   case compare w1 zeroWeight of
-                     EQ  => Nothing
-                     ord => Just ord
-                 Just GT  =>
-                   case compare zeroWeight w2 of
-                     EQ  => Nothing
-                     ord => Just ord
+  compareSameShapeTree probeCap (S rem) (BoxNode _ l1 k1 w1 r1) (BoxNode _ l2 k2 w2 r2) =
+    case compareSameShapeTree probeCap (S rem) l1 l2 of
+      Just EQ  =>
+        case compareRecBoxGo probeCap rem k1 k2 of
+          Just EQ  =>
+            case compare w1 w2 of
+              EQ  => compareSameShapeTree probeCap (S rem) r1 r2
+              ord => Just ord
+          Just LT  =>
+            case compare w1 zeroWeight of
+              EQ  => Nothing
+              ord => Just ord
+          Just GT  =>
+            case compare zeroWeight w2 of
+              EQ  => Nothing
+              ord => Just ord
+          Nothing  => Nothing
+      other => other
   compareSameShapeTree _ _ _ _ = Nothing
 
   public export
