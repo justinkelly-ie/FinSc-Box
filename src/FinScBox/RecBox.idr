@@ -230,7 +230,7 @@ mutual
 public export
 compareRecBox : MultisetWeight c => RecBox c -> RecBox c -> Ordering
 compareRecBox m1 m2 =
-  case compareRecBoxGo (Just 32) 6 m1 m2 of
+  case compareRecBoxGo (Just 64) 32 m1 m2 of
     Just ord => ord
     Nothing  => fromMaybe EQ (compareRecBoxGo Nothing (max (recBoxDepth m1) (recBoxDepth m2)) m1 m2)
 
@@ -255,13 +255,14 @@ public export
 showRecBoxFuel : Show c => Nat -> RecBox c -> String
 showRecBoxFuel _ (MkRecBox BoxLeaf) = "[]"
 showRecBoxFuel Z _                  = "[...]"
-showRecBoxFuel (S rem) m            =
-  "{" ++
-  foldRecBox (\k, w, acc =>
-                let entry = showRecBoxFuel rem k ++ ":" ++ show w
-                in if acc == "" then entry else acc ++ ", " ++ entry)
-             "" m ++
-  "}"
+showRecBoxFuel (S rem) (MkRecBox b) = "{" ++ showBoxInOrder b ++ "}"
+  where
+    showBoxInOrder : Box c (RecBox c) -> String
+    showBoxInOrder BoxLeaf             = ""
+    showBoxInOrder (BoxNode _ l k w r) =
+      let mid   = showRecBoxFuel rem k ++ ":" ++ show w
+          withL = case l of BoxLeaf => mid; _ => showBoxInOrder l ++ ", " ++ mid
+      in case r of BoxLeaf => withL; _ => withL ++ ", " ++ showBoxInOrder r
 
 public export
 Show c => Show (RecBox c) where
