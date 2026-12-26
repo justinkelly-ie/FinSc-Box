@@ -1,7 +1,5 @@
 module FinScBox.Box
 
-import Data.List
-import public Data.Fin
 import public Data.DPair
 import public Data.Maybe
 import public FinScBox.BoxInt
@@ -678,7 +676,8 @@ Ord k => MultisetAlgebra c v => MultisetAlgebra c (Box v k) where
   scaleM = scaleBox
   dotM   = dotBox
 
-||| Parent-child nested outer product (`tensorNested`): maps each outer key `a` of `u`
+||| Monoid ring `Z[k]` over `MonoidCoord k`: pointwise superposition (`+`),
+||| Cauchy convolution (`*`), and scalar embedding at `origin` (`fromInteger`).
 public export
 MonoidCoord k => Num (Box BoxInt k) where
   (+) = unionBox

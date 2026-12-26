@@ -77,39 +77,49 @@ SupportStats : Type
 SupportStats = Box BoxInt (Fin 3)
 
 public export
-suppNnz, suppMaxDeg : SupportStats -> Nat
+suppNnz, suppMass, suppMaxDeg : SupportStats -> Nat
 suppNnz    = boxToNat . lookupBox FZ
+suppMass   = boxToNat . lookupBox (FS FZ)
 suppMaxDeg = boxToNat . lookupBox (FS (FS FZ))
 
 public export
 mkSupportStats : (nnz, mass, maxDeg : Nat) -> SupportStats
 mkSupportStats n m d = fromSeqBox {n = 3} [cast n, cast m, cast d]
 
-||| Polymorphic single-pass AVL fold updating `nnz`, `totalMass`, and `maxDeg` across
-||| any `MultisetWeight c` carrier (`BoxInt`, `SignedBit`, or `MultisetBit`).
+mutual
+  public export
+  recBoxMaxWeight : MultisetWeight c => RecBox c -> Nat
+  recBoxMaxWeight (MkRecBox b) = boxMaxWeight b
+
+  public export
+  boxMaxWeight : MultisetWeight c => Box c (RecBox c) -> Nat
+  boxMaxWeight BoxLeaf             = 0
+  boxMaxWeight (BoxNode _ l k w r) =
+    max (weightMagnitude w) (max (recBoxMaxWeight k) (max (boxMaxWeight l) (boxMaxWeight r)))
+
+||| Polymorphic single-pass `O(N)` AVL fold computing `nnz`, `mass`, and `maxDeg` across
+||| any `MultisetWeight c` carrier (`BoxInt`, `SignedBit`, or `MultisetBit`) without rescanning subtrees.
 public export
 collectSupportStats : MultisetWeight c => RecBox c -> SupportStats
-collectSupportStats (MkRecBox rootB) = collectBox rootB
+collectSupportStats (MkRecBox rootB) =
+  let (nnz, mass, deg) = collectBox rootB
+  in mkSupportStats nnz mass deg
   where
-    maxWeightInBox : Nat -> Box c (RecBox c) -> Nat
-    maxWeightInBox Z       _   = 0
-    maxWeightInBox (S rem) box =
-      foldBox (\(MkRecBox sub), w, acc => max acc (max (weightMagnitude w) (maxWeightInBox rem sub))) 0 box
-
-    collectBox : Box c (RecBox c) -> SupportStats
-    collectBox BoxLeaf = BoxLeaf
+    collectBox : Box c (RecBox c) -> (Nat, Nat, Nat)
+    collectBox BoxLeaf = (0, 0, 0)
     collectBox (BoxNode _ left (MkRecBox innerBox) w right) =
-      let lStats    = collectBox left
-          rStats    = collectBox right
-          absW      = weightMagnitude w
-          childDeg  = case extractScalarKeyRecBox (MkRecBox innerBox) of
-                        Just expW => weightMagnitude expW
-                        Nothing   => case innerBox of
-                                       BoxLeaf => 0
-                                       _       => max (boxHeight innerBox) (maxWeightInBox (boxNestedDepth innerBox) innerBox)
-          selfNnz   = the Nat (if isZero w then 0 else 1)
-          mergedMax = max (suppMaxDeg lStats) (max childDeg (suppMaxDeg rStats))
-      in setBox (FS (FS FZ)) (cast mergedMax) (lStats <+> mkSupportStats selfNnz absW 0 <+> rStats)
+      let (lNnz, lMass, lDeg) = collectBox left
+          (rNnz, rMass, rDeg) = collectBox right
+          absW     = weightMagnitude w
+          childDeg = case extractScalarKeyRecBox (MkRecBox innerBox) of
+                       Just expW => weightMagnitude expW
+                       Nothing   => case innerBox of
+                                      BoxLeaf => 0
+                                      _       => max (boxHeight innerBox) (boxMaxWeight innerBox)
+          selfNnz  = the Nat (if isZero w then 0 else 1)
+      in ( lNnz + selfNnz + rNnz
+         , lMass + absW + rMass
+         , max lDeg (max childDeg rDeg) )
 
 mutual
   ||| Zero-allocation structural fast path when two `RecBox c` trees share identical AVL shape.

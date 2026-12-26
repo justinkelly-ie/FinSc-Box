@@ -119,6 +119,18 @@ composeNested m n =
             BoxLeaf rowM)
     m
 
+||| Matrix composition over any ring `r` (`Num r`, `ZeroGroup r`), including multivariate polynomial rings `Box BoxInt (Space n)`.
+public export
+composeRingNested : Ord b => Ord d => ZeroGroup r => Num r =>
+                    Box (Box r b) a -> Box (Box r d) b -> Box (Box r d) a
+composeRingNested BoxLeaf _ = BoxLeaf
+composeRingNested _ BoxLeaf = BoxLeaf
+composeRingNested m n =
+  mapPruneBox (\rowM =>
+    foldBox (\k, w, acc => unionBox acc (mapPruneBox (w *) (lookupBox k n)))
+            BoxLeaf rowM)
+    m
+
 ||| Extracts the coincidence diagonal `m[k][k]` into `Box v k` in a single pass.
 public export
 diagNested : Ord k => ZeroGroup v => Box (Box v k) k -> Box v k
@@ -153,6 +165,11 @@ partitionDiagOffNested (BoxNode _ l k row r) =
 public export
 idNestedOn : {0 u : Type} -> Ord k => ZeroGroup u => MultisetWeight c => Box u k -> Box (Box c k) k
 idNestedOn = diagEmbedNested . supportBox
+
+||| Ring-valued identity nested box supported on the non-zero keys of `dom` over any `(ZeroGroup r, Num r)`.
+public export
+ringIdNestedOn : {0 u : Type} -> Ord k => ZeroGroup u => ZeroGroup r => Num r => Box u k -> Box (Box r k) k
+ringIdNestedOn = mapPruneWithKeyBox (\k, _ => singletonBox k (fromInteger 1))
 
 ||| Trace of a square nested `Box (Box v k) k`: sums diagonal payloads `m[k][k]`.
 public export
