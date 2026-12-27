@@ -84,6 +84,21 @@ actNestedR : Ord b => MultisetAlgebra c u => Box (Box u b) a -> Box u b -> Box c
 actNestedR _ BoxLeaf = BoxLeaf
 actNestedR m v       = mapPruneBox (\row => dotBox row v) m
 
+||| Right ring-matrix action `(M v)_r = sum_b M[r][b] * v[b]` over any `(ZeroGroup r, Num r)`.
+public export
+actRingNestedR : Ord b => ZeroGroup r => Num r => Box (Box r b) a -> Box r b -> Box r a
+actRingNestedR _ BoxLeaf = BoxLeaf
+actRingNestedR m v       = mapPruneBox (\row => dotRingBox row v) m
+
+||| Right scalar-matrix action `(M v)_r = sum_b scaleM (M[r][b]) v[b]` on any `MultisetAlgebra c v` module vector.
+public export
+actModuleNestedR : Ord b => MultisetAlgebra c v => Box (Box c b) a -> Box v b -> Box v a
+actModuleNestedR _ BoxLeaf = BoxLeaf
+actModuleNestedR m v =
+  mapPruneBox (\rowM =>
+    foldBox (\k, cW, acc => addWeight acc (scaleM cW (lookupBox k v))) zeroWeight rowM)
+    m
+
 ||| Right index contraction summing out child keys `b` (`Box (Box v b) a -> Box v a`).
 public export
 contractRNested : ZeroGroup v => Box (Box v b) a -> Box v a
@@ -201,6 +216,11 @@ kroneckerNested = pairNestedWith (,) (,)
 public export
 commutatorNested : Ord k => MultisetAlgebra c c => Box (Box c k) k -> Box (Box c k) k -> Box (Box c k) k
 commutatorNested a b = subBox (composeNested a b) (composeNested b a)
+
+||| Ring-valued nested matrix commutator `[A, B] = A * B - B * A` over any `(ZeroGroup r, Num r)`.
+public export
+commutatorRingNested : Ord k => ZeroGroup r => Num r => Box (Box r k) k -> Box (Box r k) k -> Box (Box r k) k
+commutatorRingNested a b = subBox (composeRingNested a b) (composeRingNested b a)
 
 ||| Nested matrix anticommutator `{A, B} = A * B + B * A`.
 public export

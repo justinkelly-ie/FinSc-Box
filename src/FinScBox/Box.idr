@@ -593,6 +593,16 @@ dotBox t1@(BoxNode h1 _ _ _ _) t2@(BoxNode h2 _ _ _ _) =
     then foldBox (\k, w1, acc => addWeight acc (dotM w1 (lookupBox k t2))) zeroWeight t1
     else foldBox (\k, w2, acc => addWeight acc (dotM (lookupBox k t1) w2)) zeroWeight t2
 
+||| Ring-valued inner product `sum_k u[k] * v[k]` over any `(ZeroGroup r, Num r)`.
+public export
+dotRingBox : Ord k => ZeroGroup r => Num r => Box r k -> Box r k -> r
+dotRingBox BoxLeaf _ = zeroWeight
+dotRingBox _ BoxLeaf = zeroWeight
+dotRingBox t1@(BoxNode h1 _ _ _ _) t2@(BoxNode h2 _ _ _ _) =
+  if h1 <= h2
+    then foldBox (\k, w1, acc => addWeight acc (w1 * lookupBox k t2)) zeroWeight t1
+    else foldBox (\k, w2, acc => addWeight acc (lookupBox k t1 * w2)) zeroWeight t2
+
 ||| Generalized all-pairs box multiplication (`pairBoxWith`):
 ||| Pairs every active `(k1, w1)` in `t1` with every active `(k2, w2)` in `t2`,
 ||| combines coordinates via `f k1 k2`, multiplies weights via `mulWeight w1 w2`,
@@ -615,6 +625,17 @@ pairBoxWith f t1 t2 =
           BoxLeaf
           t1
 
+||| Ring-valued all-pairs box multiplication over any `(ZeroGroup r, Num r)`.
+public export
+pairRingBoxWith : Ord k3 => ZeroGroup r => Num r =>
+                  (k1 -> k2 -> k3) -> Box r k1 -> Box r k2 -> Box r k3
+pairRingBoxWith _ BoxLeaf _ = BoxLeaf
+pairRingBoxWith _ _ BoxLeaf = BoxLeaf
+pairRingBoxWith f t1 t2 =
+  foldBox (\k1, w1, treeAcc =>
+             foldBox (\k2, w2, acc => addAtKeyBox (f k1 k2) (w1 * w2) acc) treeAcc t2)
+          BoxLeaf t1
+
 ||| Coordinate pushforward re-indexing `k1 -> k2` and summing colliding payloads.
 public export
 mapBox : Ord k2 => ZeroGroup v => (k1 -> k2) -> Box v k1 -> Box v k2
@@ -625,6 +646,11 @@ mapBox f m = foldBox (\c1, w, acc => addAtKeyBox (f c1) w acc) BoxLeaf m
 public export
 mulBoxWith : MonoidCoord k => MultisetWeight c => Box c k -> Box c k -> Box c k
 mulBoxWith = pairBoxWith combine
+
+||| Ring-valued monoidal convolution over any `MonoidCoord k` and `(ZeroGroup r, Num r)`.
+public export
+mulRingBoxWith : MonoidCoord k => ZeroGroup r => Num r => Box r k -> Box r k -> Box r k
+mulRingBoxWith = pairRingBoxWith combine
 
 
 ||| Scales all entries of a `Box BoxInt k` by `num`, divides symmetrically by `den`,
