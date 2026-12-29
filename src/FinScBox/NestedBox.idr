@@ -319,6 +319,24 @@ twoKeyDiag k0 k1 = singletonNestedBox k0 k0 (MkBoxInt 1) <+> singletonNestedBox 
 twoKeySwap k0 k1 = setMirroredEdge id        k0 k1 (MkBoxInt 1)    BoxLeaf
 twoKeySkew k0 k1 = setMirroredEdge negWeight k0 k1 (MkBoxInt (-1)) BoxLeaf
 
+||| Coordinate-free 2-key planar block `[[x+s, rS-t], [rS+t, x-s]]` on `(k0, k1)`
+||| over any `(Ord k, ZeroGroup r, Num r, Neg r)`.
+public export
+planarBlockOn : (Ord k, ZeroGroup r, Num r, Neg r) => (k, k) -> (x, t, rS, s : r) -> Box (Box r k) k
+planarBlockOn (k0, k1) x t rS s =
+  addAtNestedBox k0 k0 (x + s) $
+  addAtNestedBox k1 k1 (x - s) $
+  addAtNestedBox k0 k1 (rS - t) $
+  singletonNestedBox k1 k0 (rS + t)
+
+||| Coordinate-free 2-key adjugate `tr(M) * I_2 - M` (`M * adjugateOn (k0, k1) M == detOn * I_2`)
+||| over any additive `ZeroGroup r` (including `BoxInt`, `PolyNumber`, and `Box BoxInt (Space n)`).
+public export
+adjugateOn : (Ord k, ZeroGroup r) => (k, k) -> Box (Box r k) k -> Box (Box r k) k
+adjugateOn (k0, k1) m =
+  let tr = traceNested m
+  in subBox (singletonNestedBox k0 k0 tr <+> singletonNestedBox k1 k1 tr) m
+
 ||| Exact half-commutator `tdiv2Box ([A, B])` over any nested `Box (Box BoxInt k) k`.
 public export
 halfCommutatorNested : Ord k => Box (Box BoxInt k) k -> Box (Box BoxInt k) k -> Box (Box BoxInt k) k
@@ -331,26 +349,41 @@ coupledTwoKeyId pairK k0 k1 =
   let i2 = twoKeyId k0 k1
   in pairNestedWith pairK pairK i2 i2
 
-||| Primary dipole-coupled antisymmetric generator `(-J_2) (x) dLink` over `pairK`.
+||| Left-skew coupled antisymmetric generator `(-J_2) (x) dLink` over `pairK`.
 public export
-coupledDipoleGen :
+coupledSkewLeft :
   Ord k1 => Ord k2 =>
   (k1 -> k1 -> k2) -> k1 -> k1 ->
   Box (Box BoxInt k1) k1 ->
   Box (Box BoxInt k2) k2
-coupledDipoleGen pairK k0 k1 dLink =
+coupledSkewLeft pairK k0 k1 dLink =
   pairNestedWith pairK pairK (negM (twoKeySkew k0 k1)) dLink
 
-||| Dual dipole-flux coupled antisymmetric generator `(dLink * dLink) (x) jLink` over `pairK`.
+||| Right-skew coupled antisymmetric generator `(dLink * dLink) (x) jLink` over `pairK`.
 public export
-coupledFluxGen :
+coupledSkewRight :
   Ord k1 => Ord k2 =>
   (k1 -> k1 -> k2) ->
   Box (Box BoxInt k1) k1 ->
   Box (Box BoxInt k1) k1 ->
   Box (Box BoxInt k2) k2
-coupledFluxGen pairK dLink jLink =
+coupledSkewRight pairK dLink jLink =
   pairNestedWith pairK pairK (composeNested dLink dLink) jLink
+
+||| Coordinate-free coupled 4-key quaternion units `(i, j, k)` over any key pairing `pairK : k1 -> k1 -> k2`
+||| (`i^2 = j^2 = k^2 = -I_4`, `i * j = k`).
+public export
+coupledQuatUnits :
+  Ord k1 =>
+  Ord k2 =>
+  (k1 -> k1 -> k2) ->
+  k1 ->
+  k1 ->
+  (Box (Box BoxInt k2) k2, Box (Box BoxInt k2) k2, Box (Box BoxInt k2) k2)
+coupledQuatUnits pairK k0 k1 =
+  let gI = coupledSkewLeft pairK k0 k1 (twoKeyDiag k0 k1)
+      gJ = coupledSkewRight pairK (twoKeyDiag k0 k1) (twoKeySkew k0 k1)
+  in (gI, gJ, halfCommutatorNested gI gJ)
 
 ||| Decides whether `m == transposeNested m`.
 public export

@@ -150,3 +150,19 @@ streamMergeWorkRecBox a b =
       rawL1  = swResidualL1 rSum
       annih  = half (minus rawL1 resM)
   in (merged, setBox (FS FZ) (cast annih) (setBox (FS (FS FZ)) (cast resM) rSum))
+
+------------------------------------------------------------------------
+-- 4. LINEAR NON-PERTURBING OBSERVATION VIEW (`PureObservation`)
+------------------------------------------------------------------------
+
+||| Compile-time non-interference witness for read-only inspection of a linear value `1 uIn`:
+||| returns `1 uOut`, unrestricted projection `val : out`, and erased `0 same : uOut = uIn`.
+public export
+data PureObservation : {0 a : Type} -> (0 uIn : a) -> (out : Type) -> Type where
+  MkPureObs : (1 uOut : a) -> (val : out) -> (0 same : uOut = uIn) -> PureObservation uIn out
+
+||| Evaluates a pure read-only projection `proj` on `uIn : a`, returning a linear `1 uOut` handle
+||| alongside `0 same : uOut = uIn`.
+public export
+observePure : {0 a : Type} -> (a -> out) -> (uIn : a) -> PureObservation uIn out
+observePure proj uIn = MkPureObs uIn (proj uIn) Refl
