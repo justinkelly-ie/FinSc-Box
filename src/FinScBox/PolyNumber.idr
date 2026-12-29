@@ -4,9 +4,9 @@ import Data.Nat
 import Decidable.Equality
 import FinScBox.BoxInt
 import FinScBox.Interfaces
+import FinScBox.Coord
 import FinScBox.Box
 import FinScBox.RecBox
-
 %default total
 
 ------------------------------------------------------------------------
@@ -108,23 +108,104 @@ divExactPoly num den =
                          term  = singletonRecBox (scalarKeyRecBox (cast shift)) q
                      in go remF dDen cDen (qAcc + term) (rem - term * den)
 
+||| Evaluates the degree-`deg` homogenization `den^deg * P(num / den)` of a `PolyNumber` `P`
+||| in any ring `Num a` (recovering `evalPolyAt p x` at `deg = 0, den = 1` with zero extra `* 1` steps).
+public export
+evalHomogPoly : Num a => (deg : Nat) -> PolyNumber -> (num, den : a) -> a
+evalHomogPoly deg p num den =
+  foldRecBox (\k, c, acc =>
+                let d    = polyMonomialDeg k
+                    remD = minus deg d
+                    term = fromInteger (unwrapBox c) * powNatNum num d
+                in acc + (if remD == 0 then term else term * powNatNum den remD))
+             (fromInteger 0)
+             p
+
 ||| Evaluates a `PolyNumber` at any `Num a` value `x`.
 public export
 evalPolyAt : Num a => PolyNumber -> a -> a
-evalPolyAt =
-  \p, x =>
-    foldRecBox (\k, c, acc =>
-                  let deg = polyMonomialDeg k
-                  in acc + fromInteger (unwrapBox c) * powNatNum x deg)
-               (fromInteger 0)
-               p
+evalPolyAt p x = evalHomogPoly 0 p x (fromInteger 1)
 
-||| Evaluates the degree-`deg` homogenization `den^deg * P(num / den)` of a `PolyNumber` `P`.
+||| Multivariate symbolic indeterminate `x_i` (`1` at unit basis vector `e_i` in `Z[x_0, ..., x_{n-1}]`).
 public export
-evalHomogPoly : (deg : Nat) -> PolyNumber -> (num, den : BoxInt) -> BoxInt
-evalHomogPoly deg p num den =
-  foldRecBox (\k, c, acc =>
-                let d = polyMonomialDeg k
-                in acc + c * powNatNum num d * powNatNum den (minus deg d))
-             0
-             p
+polyVar : {n : Nat} -> Fin n -> Box BoxInt (Space n)
+polyVar i = singletonBox (unitSpace i) (MkBoxInt 1)
+
+------------------------------------------------------------------------
+-- CIGLER-HERBIG SCALED SPREAD POLYNUMBERS & GOH DIVISOR FACTORIZATION
+------------------------------------------------------------------------
+
+||| 3-term Cigler-Herbig scaled spread polynomial recurrence directly in `PolyNumber`:
+|||   `Z_{n+3}(x) = (3 - x) * Z_{n+2}(x) + (x - 3) * Z_{n+1}(x) + Z_n(x)`
+public export
+spreadZ : Nat -> PolyNumber
+spreadZ Z                 = emptyRecBox
+spreadZ (S Z)             = polyX
+spreadZ (S (S Z))         = 4 * polyX - polyX * polyX
+spreadZ (S (S (S Z)))     = 9 * polyX - 6 * polyX * polyX + polyX * polyX * polyX
+spreadZ (S (S (S (S k)))) =
+  go k polyX (4 * polyX - polyX * polyX) (9 * polyX - 6 * polyX * polyX + polyX * polyX * polyX)
+  where
+    stepSpreadZ : PolyNumber -> PolyNumber -> PolyNumber -> PolyNumber
+    stepSpreadZ zn zn1 zn2 = (3 - polyX) * zn2 + (polyX - 3) * zn1 + zn
+
+    go : Nat -> PolyNumber -> PolyNumber -> PolyNumber -> PolyNumber
+    go Z       zn zn1 zn2 = stepSpreadZ zn zn1 zn2
+    go (S rem) zn zn1 zn2 = go rem zn1 zn2 (stepSpreadZ zn zn1 zn2)
+
+||| Builds the divisor-factor `Box PolyNumber Nat` mapping each divisor `d | n` to `Psi_d(x)`
+||| (`gohDivisorBox 0 = BoxLeaf`, `lookupBox n (gohDivisorBox n) = Psi_n(x)`).
+public export
+gohDivisorBox : Nat -> Box PolyNumber Nat
+gohDivisorBox Z = BoxLeaf
+gohDivisorBox n =
+  let tbl = go n 1 BoxLeaf
+  in filterBox (\d => dividesNatPos d n) tbl
+  where
+    dividesNatPos : Nat -> Nat -> Bool
+    dividesNatPos Z _ = False
+    dividesNatPos d m = remLoop m m
+      where
+        remLoop : Nat -> Nat -> Bool
+        remLoop _     Z     = True
+        remLoop Z     (S _) = False
+        remLoop (S f) remM  = if remM < d then False else remLoop f (minus remM d)
+
+    lookupPsi : Nat -> Box PolyNumber Nat -> PolyNumber
+    lookupPsi d t = let p = lookupBox d t in if p == emptyRecBox then 1 else p
+
+    stripDivs : Nat -> Nat -> Nat -> PolyNumber -> Box PolyNumber Nat -> PolyNumber
+    stripDivs Z       _ _ cur _   = cur
+    stripDivs (S rem) d k cur tbl =
+      if d >= k then cur
+      else let nxt = if dividesNatPos d k then divExactPoly cur (lookupPsi d tbl) else cur
+           in stripDivs rem (S d) k nxt tbl
+
+    go : Nat -> Nat -> Box PolyNumber Nat -> Box PolyNumber Nat
+    go Z       _ acc = acc
+    go (S rem) k acc =
+      let psi = stripDivs k 1 k (spreadZ k) acc
+      in go rem (S k) (setBox k psi acc)
+
+||| Computes the `n`-th irreducible Cigler-Herbig spread polynomial factor `Psi_n(x)` for any `n >= 1`
+||| (`gohPsiFactor 0 = 1`).
+public export
+gohPsiFactor : Nat -> PolyNumber
+gohPsiFactor Z = 1
+gohPsiFactor n =
+  let p = lookupBox n (gohDivisorBox n)
+  in if p == emptyRecBox then 1 else p
+
+||| Multiset `{ Psi_d(x) : 1 | d | n }` of irreducible Cigler-Herbig spread polynomial factors of `Z_n(x)`.
+||| Collapsing with `productRecBox` (`*`) recovers `spreadZ n`; `+`, `-`, `.*.` act directly on factors (zero `List`).
+public export
+gohDivisorFactors : Nat -> RecBox BoxInt
+gohDivisorFactors n =
+  foldBox (\_, psi, acc => acc <+> wrapRecBox psi) emptyRecBox (gohDivisorBox n)
+
+||| Compile-time `QTT 0` check verifying `spreadZ` and `gohPsiFactor` instances satisfy `isPolyNumber`.
+public export
+0 prfGohSpreadIsPolyNumber :
+  (FinScBox.PolyNumber.isPolyNumber (FinScBox.PolyNumber.spreadZ 3) &&
+   FinScBox.PolyNumber.isPolyNumber (FinScBox.PolyNumber.gohPsiFactor 2)) = True
+prfGohSpreadIsPolyNumber = Refl

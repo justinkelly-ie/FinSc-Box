@@ -78,17 +78,12 @@ maskByNestedBox t@(BoxNode ht _ _ _ _) mask@(BoxNode hm _ _ _ _) =
     then mapPruneWithKeyBox (\r, row => maskByBox row (lookupBox r mask)) t
     else mapPruneWithKeyBox (\r, mRow => maskByBox (lookupBox r t) mRow) mask
 
-||| Right linear action `(M v)_r = dotBox M[r] v` over any `MultisetAlgebra c u` column space.
+||| Right linear action `(M v)_r = sum_b mulWeight M[r][b] v[b]` over any `MultisetWeight r`
+||| (including `BoxInt`, `SignedBit`, `MultisetBit`, `PolyNumber`, and `Box BoxInt (Space n)`).
 public export
-actNestedR : Ord b => MultisetAlgebra c u => Box (Box u b) a -> Box u b -> Box c a
+actNestedR : Ord b => MultisetWeight r => Box (Box r b) a -> Box r b -> Box r a
 actNestedR _ BoxLeaf = BoxLeaf
-actNestedR m v       = mapPruneBox (\row => dotBox row v) m
-
-||| Right ring-matrix action `(M v)_r = sum_b M[r][b] * v[b]` over any `(ZeroGroup r, Num r)`.
-public export
-actRingNestedR : Ord b => ZeroGroup r => Num r => Box (Box r b) a -> Box r b -> Box r a
-actRingNestedR _ BoxLeaf = BoxLeaf
-actRingNestedR m v       = mapPruneBox (\row => dotRingBox row v) m
+actNestedR m v       = mapPruneBox (\row => contractBox row v) m
 
 ||| Right scalar-matrix action `(M v)_r = sum_b scaleM (M[r][b]) v[b]` on any `MultisetAlgebra c v` module vector.
 public export
@@ -114,10 +109,11 @@ public export
 transposeNested : Ord a => Ord b => ZeroGroup v => Box (Box v b) a -> Box (Box v a) b
 transposeNested = foldNestedBox (\r, c, w, acc => addAtNestedBox c r w acc) BoxLeaf
 
-||| Non-commutative matrix composition via parent-child nesting (`[a][b] * [b][d] -> [a][d]`).
+||| Non-commutative matrix composition via parent-child nesting (`[a][b] * [b][d] -> [a][d]`)
+||| over any `MultisetWeight r` (including `BoxInt`, `PolyNumber`, and `Box BoxInt (Space n)`).
 public export
-composeNested : Ord b => Ord d => MultisetAlgebra c v =>
-                Box (Box c b) a -> Box (Box v d) b -> Box (Box v d) a
+composeNested : Ord b => Ord d => MultisetWeight r =>
+                Box (Box r b) a -> Box (Box r d) b -> Box (Box r d) a
 composeNested BoxLeaf _ = BoxLeaf
 composeNested _ BoxLeaf = BoxLeaf
 composeNested m n =
@@ -127,22 +123,10 @@ composeNested m n =
                  BoxLeaf => acc
                  rowN@(BoxNode hr _ _ _ _) =>
                    case acc of
-                     BoxLeaf => scaleBox w rowN
+                     BoxLeaf => scaleWeightBox w rowN
                      _       => if hr <= 3
-                                  then foldBox (\c, w2, rowAcc => addAtKeyBox c (scaleM w w2) rowAcc) acc rowN
-                                  else unionBox acc (scaleBox w rowN))
-            BoxLeaf rowM)
-    m
-
-||| Matrix composition over any ring `r` (`Num r`, `ZeroGroup r`), including multivariate polynomial rings `Box BoxInt (Space n)`.
-public export
-composeRingNested : Ord b => Ord d => ZeroGroup r => Num r =>
-                    Box (Box r b) a -> Box (Box r d) b -> Box (Box r d) a
-composeRingNested BoxLeaf _ = BoxLeaf
-composeRingNested _ BoxLeaf = BoxLeaf
-composeRingNested m n =
-  mapPruneBox (\rowM =>
-    foldBox (\k, w, acc => unionBox acc (mapPruneBox (w *) (lookupBox k n)))
+                                  then foldBox (\c, w2, rowAcc => addAtKeyBox c (mulWeight w w2) rowAcc) acc rowN
+                                  else unionBox acc (scaleWeightBox w rowN))
             BoxLeaf rowM)
     m
 
@@ -176,15 +160,10 @@ partitionDiagOffNested (BoxNode _ l k row r) =
       offTree        = if isZero offRow then join2Box lo ro else joinBox lo k offRow ro
   in (diagTree, offTree)
 
-||| Identity nested box supported on the non-zero keys of `dom` in O(N).
+||| Identity nested box supported on the non-zero keys of `dom` in O(N) over any `MultisetWeight c`.
 public export
 idNestedOn : {0 u : Type} -> Ord k => ZeroGroup u => MultisetWeight c => Box u k -> Box (Box c k) k
 idNestedOn = diagEmbedNested . supportBox
-
-||| Ring-valued identity nested box supported on the non-zero keys of `dom` over any `(ZeroGroup r, Num r)`.
-public export
-ringIdNestedOn : {0 u : Type} -> Ord k => ZeroGroup u => ZeroGroup r => Num r => Box u k -> Box (Box r k) k
-ringIdNestedOn = mapPruneWithKeyBox (\k, _ => singletonBox k (fromInteger 1))
 
 ||| Trace of a square nested `Box (Box v k) k`: sums diagonal payloads `m[k][k]`.
 public export
@@ -212,32 +191,27 @@ kroneckerNested : Ord a1 => Ord a2 => Ord b1 => Ord b2 => MultisetWeight c =>
                   Box (Box c b1) a1 -> Box (Box c b2) a2 -> Box (Box c (b1, b2)) (a1, a2)
 kroneckerNested = pairNestedWith (,) (,)
 
-||| Nested matrix commutator `[A, B] = A * B - B * A`.
+||| Nested matrix commutator `[A, B] = A * B - B * A` over any `MultisetWeight r`.
 public export
-commutatorNested : Ord k => MultisetAlgebra c c => Box (Box c k) k -> Box (Box c k) k -> Box (Box c k) k
+commutatorNested : Ord k => MultisetWeight r => Box (Box r k) k -> Box (Box r k) k -> Box (Box r k) k
 commutatorNested a b = subBox (composeNested a b) (composeNested b a)
 
-||| Ring-valued nested matrix commutator `[A, B] = A * B - B * A` over any `(ZeroGroup r, Num r)`.
+||| Nested matrix anticommutator `{A, B} = A * B + B * A` over any `MultisetWeight r`.
 public export
-commutatorRingNested : Ord k => ZeroGroup r => Num r => Box (Box r k) k -> Box (Box r k) k -> Box (Box r k) k
-commutatorRingNested a b = subBox (composeRingNested a b) (composeRingNested b a)
-
-||| Nested matrix anticommutator `{A, B} = A * B + B * A`.
-public export
-anticommuteNested : Ord k => MultisetAlgebra c c => Box (Box c k) k -> Box (Box c k) k -> Box (Box c k) k
+anticommuteNested : Ord k => MultisetWeight r => Box (Box r k) k -> Box (Box r k) k -> Box (Box r k) k
 anticommuteNested a b = unionBox (composeNested a b) (composeNested b a)
 
 ||| Ordered `composeNested` product `linkAt (path 0) (path 1) * ... * linkAt (path m) (path (S m))`
 ||| along a `(S m)`-step discrete path `path : Fin (S (S m)) -> k`.
 public export
-composePathNested : {m : Nat} -> Ord a => MultisetAlgebra c c =>
-                    (k -> k -> Box (Box c a) a) ->
+composePathNested : {m : Nat} -> Ord a => MultisetWeight r =>
+                    (k -> k -> Box (Box r a) a) ->
                     (Fin (S (S m)) -> k) ->
-                    Box (Box c a) a
+                    Box (Box r a) a
 composePathNested {m = Z}   linkAt path = linkAt (path FZ) (path (FS FZ))
-composePathNested {m = S r} linkAt path =
+composePathNested {m = S q} linkAt path =
   composeNested (linkAt (path FZ) (path (FS FZ)))
-                (composePathNested {m = r} linkAt (\i => path (FS i)))
+                (composePathNested {m = q} linkAt (\i => path (FS i)))
 
 ||| Translates both parent and child keys by every `(d, w)` offset in `stencil` (`O(N)` when order-preserving).
 public export

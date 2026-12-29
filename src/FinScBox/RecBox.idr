@@ -532,6 +532,12 @@ MultisetWeight c => MultisetOuter (RecBox c) (RecBox c) (RecBox c) where
   (><) = outerRecBox
 
 public export
+MultisetWeight c => MultisetWeight (RecBox c) where
+  oneWeight       = singletonRecBox emptyRecBox oneWeight
+  mulWeight       = mulRecBox
+  weightMagnitude = totalL1RecBox
+
+public export
 Num (RecBox BoxInt) where
   (+) = unionRecBox
   (*) = mulRecBox

@@ -98,7 +98,7 @@ interactChannels : MultisetWeight c => DualChannelView c -> RecBox c
 interactChannels d = subM (posChannel d) (negChannel d)
 
 ------------------------------------------------------------------------
--- 3. STREAMING PEEL-WORK REDUCTIONS (`Time = Peeling Work`)
+-- 3. STREAMING QUANTUM-PEELING WORK REDUCTIONS
 ------------------------------------------------------------------------
 
 ||| Streaming quantum-peeling work summary keyed over `Fin 3` (`0 = steps`, `1 = annih`, `2 = resL1`).

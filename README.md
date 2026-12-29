@@ -7,16 +7,12 @@ title: FinSc-Box README
 **Layer 1 domain-free pure hereditary multiset, nested `Box`, integer polynumber, and quadratic exchange algebra in total Idris 2.**
 
 ```text
-FinSc-Box (Layer 1: Pure Nested Box, RecBox, PolyNumber, Space n, QuadraticTriple)
+FinSc-Box (Layer 1: Pure Nested Box, RecBox, PolyNumber + Goh divisors, Space n, QuadraticTriple)
     │
     ▼
-FinSc-SpaceTime (Layer 2: Time.{Horizon, Stream}, Geometry.{Affine, Projective, GohSpread} + Dynamics)
-    │
-    ▼
-FinSc-Lens (Layer 3: ExternalLens, horizons, projective & frame readouts)
-    │
-    ▼
-FinSc-Physics (Layer 4: Variational, GaugeSpin, Conservation -> Finite-Science shell)
+FinSc-SpaceTime (Layer 2: Time.{Horizon, Stream}, Geometry.{Affine, Projective} + 4-Channel Dynamics)
+    ├──▶ FinSc-Physics (Operator Kernel) ──▶ FinSc-Action-Dynamics (91 Laws & Catalog)
+    └──▶ FinSc-Lens (ExternalLens, Horizons, Readouts & Universe Lab)
 ```
 
 ## Modules
@@ -27,7 +23,7 @@ FinSc-Physics (Layer 4: Variational, GaugeSpin, Conservation -> Finite-Science s
 - [`Box.idr`](src/FinScBox/Box.idr) — Height-cached zero-pruning AVL container (`Box v k`) with single-level algebraic operations, `fromSeqBox`, `disjointBox`, `unitStencilBox`, and canonical AVL recognizers (`isCanonicalBox`, `recognizeBy`, `toSubsetBy`).
 - [`NestedBox.idr`](src/FinScBox/NestedBox.idr) — Rank-2 parent-child nested `Box (Box v b) a` operator algebra: `tensorNested` (`><`), `transposeNested`, `composeNested`, `actNestedR`, `contractRNested` / `contractLNested`, `diagNested` / `offDiagNested` / `partitionDiagOffNested`, `kroneckerNested`, `shiftConvolveNested`, `det` / `detOn`, `setMirroredEdge`, `filterNestedBox`, and `isCanonicalNestedBox`.
 - [`RecBox.idr`](src/FinScBox/RecBox.idr) — Recursive `RecBox c` / `RecBox BoxInt`, `hyperOp` (`+`, `*`, `^`), bilinear caret scale separation (`scaleChildrenRecBox`, `caretNestedRecBox`), `SupportStats`, and pure structural shifts (`blackShift`, `redShift`, `shiftKeysRecBox`, `shiftDepthRecBox`).
-- [`PolyNumber.idr`](src/FinScBox/PolyNumber.idr) — Univariate integer polynumbers (`PolyNumber = RecBox BoxInt`), Sterling recognition (`isPolyNumber`, `recognizePolyNumber`, `toPolyNumber`), and general calculus (`polyX`, `derivePoly`, `divExactPoly`, `evalPolyAt`, `evalHomogPoly`).
+- [`PolyNumber.idr`](src/FinScBox/PolyNumber.idr) — Univariate/multivariate integer polynumbers (`PolyNumber = RecBox BoxInt`, `polyVar`), Sterling recognition (`isPolyNumber`, `recognizePolyNumber`, `toPolyNumber`), general calculus (`polyX`, `derivePoly`, `divExactPoly`, `evalPolyAt`, `evalHomogPoly`), and Cigler–Herbig Goh spread divisor factorization (`spreadZ`, `gohDivisorBox`, `gohPsiFactor`, `gohDivisorFactors`).
 - [`QuadraticExchange.idr`](src/FinScBox/QuadraticExchange.idr) — Parametric Pythagorean/Gaussian triples (`QuadraticTriple`) and conservative 2-body exchanges (`exchangeQuadraticTriple`, `exchangeQuadratic`).
 - [`MultisetCodec.idr`](src/FinScBox/MultisetCodec.idr) — Total canonical base-10/bracket renderer, parser, and `Dec` text recognizer (`recognizeRecBoxText`, `decodeCanonicalRecBox`).
 - [`Views.idr`](src/FinScBox/Views.idr) — Non-destructive quantum views (`AntiBoxView`, `DualChannelView`) and streaming peel-work accounting (`streamPeelWorkRecBox`, `fastPeelWorkRecBox`).
