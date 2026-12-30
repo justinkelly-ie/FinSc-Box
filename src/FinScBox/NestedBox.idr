@@ -329,13 +329,16 @@ planarBlockOn (k0, k1) x t rS s =
   addAtNestedBox k0 k1 (rS - t) $
   singletonNestedBox k1 k0 (rS + t)
 
-||| Coordinate-free 2-key adjugate `tr(M) * I_2 - M` (`M * adjugateOn (k0, k1) M == detOn * I_2`)
-||| over any additive `ZeroGroup r` (including `BoxInt`, `PolyNumber`, and `Box BoxInt (Space n)`).
+||| Coordinate-free 2-key sub-plane adjugate `[[m_11, -m_01], [-m_10, m_00]]` on `(k0, k1)`
+||| (`M * adjugateOn (k0, k1) M == detOn * I_2`) over any additive `ZeroGroup r` in `O(log N)`.
 public export
 adjugateOn : (Ord k, ZeroGroup r) => (k, k) -> Box (Box r k) k -> Box (Box r k) k
 adjugateOn (k0, k1) m =
-  let tr = traceNested m
-  in subBox (singletonNestedBox k0 k0 tr <+> singletonNestedBox k1 k1 tr) m
+  if k0 == k1 then BoxLeaf
+  else addAtNestedBox k0 k0 (lookupNestedBox k1 k1 m) $
+       addAtNestedBox k1 k1 (lookupNestedBox k0 k0 m) $
+       addAtNestedBox k0 k1 (negWeight (lookupNestedBox k0 k1 m)) $
+       singletonNestedBox k1 k0 (negWeight (lookupNestedBox k1 k0 m))
 
 ||| Exact half-commutator `tdiv2Box ([A, B])` over any nested `Box (Box BoxInt k) k`.
 public export
