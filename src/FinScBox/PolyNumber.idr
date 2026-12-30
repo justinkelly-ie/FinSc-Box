@@ -6,31 +6,22 @@ import FinScBox.BoxInt
 import FinScBox.Interfaces
 import FinScBox.Coord
 import FinScBox.Box
-import FinScBox.RecBox
 %default total
 
 ------------------------------------------------------------------------
--- INTEGER POLYNUMBERS (`PolyNumber = RecBox BoxInt`) & STERLING DEFINITION
+-- INTEGER POLYNUMBERS (`PolyNumber = Box BoxInt Nat`) & STERLING DEFINITION
 ------------------------------------------------------------------------
 
-||| Univariate integer polynumber `sum_{d >= 0} c_d * alpha^d` represented directly in `RecBox BoxInt`.
+||| Univariate integer polynumber `sum_{d >= 0} c_d * x^d` represented directly as `Box BoxInt Nat`,
+||| sharing the `MonoidCoord k => Num (Box BoxInt k)` monoid-ring algebra with multivariate `Box BoxInt (Space n)`.
 public export
 PolyNumber : Type
-PolyNumber = RecBox BoxInt
+PolyNumber = Box BoxInt Nat
 
-||| True iff `k` is a non-negative monomial exponent key (`[]` for `alpha^0`, `{ [] : d }` with `d > 0` for `alpha^d`).
-public export
-isPolyMonomialKey : RecBox BoxInt -> Bool
-isPolyMonomialKey k =
-  isEmptyRecBox k ||
-  case extractScalarKeyRecBox k of
-    Just d  => d > 0
-    Nothing => False
-
-||| Sterling recognition predicate certifying canonical `RecBox BoxInt` form and non-negative monomial keys.
+||| Sterling recognition predicate certifying canonical AVL balance, strict `Nat` key order, and zero-pruning.
 public export
 isPolyNumber : PolyNumber -> Bool
-isPolyNumber p = isCanonicalRecBox p && allRecBox (\k, _ => isPolyMonomialKey k) p
+isPolyNumber = isCanonicalBox
 
 ||| Total `Dec` recognizer certifying external or constructed `PolyNumber` candidates.
 public export
@@ -42,40 +33,25 @@ public export
 toPolyNumber : (p : PolyNumber) -> Maybe (Subset PolyNumber (\x => isPolyNumber x = True))
 toPolyNumber = toSubsetBy isPolyNumber
 
-||| Monomial indeterminate `x = { { [] : 1 } : 1 }` inside `PolyNumber`.
-||| Because `Num (RecBox BoxInt)` defines `(+)` = `unionRecBox`, `(*)` = `mulRecBox` (Cauchy convolution),
-||| and `fromInteger c` = `{ [] : c }` (degree-0 constant `c * x^0`), every polynomial in `Z[x]`
-||| is natively a `PolyNumber` with zero extra wrapper types.
+||| Monomial indeterminate `x = { 1 : 1 }` inside `PolyNumber`.
 public export
 polyX : PolyNumber
-polyX = wrapRecBox (scalarKeyRecBox 1)
-
-||| O(1) degree extractor for univariate polynomial keys `scalarKeyRecBox d` (`[]` -> `0`, `{[]:d}` -> `d`).
-public export
-polyMonomialDeg : RecBox BoxInt -> Nat
-polyMonomialDeg m = maybe 0 boxToNat (extractScalarKeyRecBox m)
+polyX = singletonBox 1 (MkBoxInt 1)
 
 ||| Algebraic derivative `d/dx` on univariate `PolyNumber`s in `Z[x]`:
 ||| `c * x^0 -> 0`, `c * x^(S d) -> (c * cast (S d)) * x^d`.
 public export
 derivePoly : PolyNumber -> PolyNumber
 derivePoly =
-  foldMapRecBox (\k, c =>
-    case polyMonomialDeg k of
-      Z     => emptyRecBox
-      S deg => singletonRecBox (scalarKeyRecBox (cast deg)) (c * cast (S deg)))
+  foldMapBox (\deg, c =>
+    case deg of
+      Z   => BoxLeaf
+      S d => singletonBox d (c * cast (S d)))
 
-||| Extracts `(leadDeg, leadCoeff)` of a non-zero `PolyNumber` in `Z[x]`.
+||| Extracts `(leadDeg, leadCoeff)` of a non-zero `PolyNumber` in O(log N) right-spine steps.
 public export
 polyLeadTerm : PolyNumber -> Maybe (Nat, BoxInt)
-polyLeadTerm =
-  foldRecBox (\k, c, best =>
-               if boxIsZero c then best
-               else let d = polyMonomialDeg k
-                    in case best of
-                         Nothing      => Just (d, c)
-                         Just (bd, _) => if d >= bd then Just (d, c) else best)
-             Nothing
+polyLeadTerm = maxEntryBox
 
 ||| Highest degree `eMax` of a univariate `PolyNumber` (`0` when empty/constant).
 public export
@@ -87,8 +63,8 @@ public export
 divExactPoly : PolyNumber -> PolyNumber -> PolyNumber
 divExactPoly num den =
   case (polyLeadTerm num, polyLeadTerm den) of
-    (Just (dNum, _), Just (dDen, cDen)) => go (S dNum) dDen cDen emptyRecBox num
-    _ => emptyRecBox
+    (Just (dNum, _), Just (dDen, cDen)) => go (S dNum) dDen cDen BoxLeaf num
+    _ => BoxLeaf
   where
     go : Nat -> Nat -> BoxInt -> PolyNumber -> PolyNumber -> PolyNumber
     go Z        _    _    qAcc _   = qAcc
@@ -104,8 +80,7 @@ divExactPoly num den =
               in if r /= 0 || q == 0
                    then qAcc
                    else
-                     let shift = minus dRem dDen
-                         term  = singletonRecBox (scalarKeyRecBox (cast shift)) q
+                     let term = singletonBox (minus dRem dDen) q
                      in go remF dDen cDen (qAcc + term) (rem - term * den)
 
 ||| Evaluates the degree-`deg` homogenization `den^deg * P(num / den)` of a `PolyNumber` `P`
@@ -113,13 +88,12 @@ divExactPoly num den =
 public export
 evalHomogPoly : Num a => (deg : Nat) -> PolyNumber -> (num, den : a) -> a
 evalHomogPoly deg p num den =
-  foldRecBox (\k, c, acc =>
-                let d    = polyMonomialDeg k
-                    remD = minus deg d
-                    term = fromInteger (unwrapBox c) * powNatNum num d
-                in acc + (if remD == 0 then term else term * powNatNum den remD))
-             (fromInteger 0)
-             p
+  foldBox (\d, c, acc =>
+             let remD = minus deg d
+                 term = fromInteger (unwrapBox c) * powNatNum num d
+             in acc + (if remD == 0 then term else term * powNatNum den remD))
+          (fromInteger 0)
+          p
 
 ||| Evaluates a `PolyNumber` at any `Num a` value `x`.
 public export
@@ -139,7 +113,7 @@ polyVar i = singletonBox (unitSpace i) (MkBoxInt 1)
 |||   `Z_{n+3}(x) = (3 - x) * Z_{n+2}(x) + (x - 3) * Z_{n+1}(x) + Z_n(x)`
 public export
 spreadZ : Nat -> PolyNumber
-spreadZ Z                 = emptyRecBox
+spreadZ Z                 = BoxLeaf
 spreadZ (S Z)             = polyX
 spreadZ (S (S Z))         = 4 * polyX - polyX * polyX
 spreadZ (S (S (S Z)))     = 9 * polyX - 6 * polyX * polyX + polyX * polyX * polyX
@@ -172,7 +146,7 @@ gohDivisorBox n =
         remLoop (S f) remM  = if remM < d then False else remLoop f (minus remM d)
 
     lookupPsi : Nat -> Box PolyNumber Nat -> PolyNumber
-    lookupPsi d t = let p = lookupBox d t in if p == emptyRecBox then 1 else p
+    lookupPsi d t = let p = lookupBox d t in if isZero p then 1 else p
 
     stripDivs : Nat -> Nat -> Nat -> PolyNumber -> Box PolyNumber Nat -> PolyNumber
     stripDivs Z       _ _ cur _   = cur
@@ -194,14 +168,14 @@ gohPsiFactor : Nat -> PolyNumber
 gohPsiFactor Z = 1
 gohPsiFactor n =
   let p = lookupBox n (gohDivisorBox n)
-  in if p == emptyRecBox then 1 else p
+  in if isZero p then 1 else p
 
 ||| Multiset `{ Psi_d(x) : 1 | d | n }` of irreducible Cigler-Herbig spread polynomial factors of `Z_n(x)`.
-||| Collapsing with `productRecBox` (`*`) recovers `spreadZ n`; `+`, `-`, `.*.` act directly on factors (zero `List`).
+||| Collapsing with `productBox` (`*`) recovers `spreadZ n`; `+`, `subM`, `.*.` act directly on factors (zero `List`).
 public export
-gohDivisorFactors : Nat -> RecBox BoxInt
+gohDivisorFactors : Nat -> Box BoxInt PolyNumber
 gohDivisorFactors n =
-  foldBox (\_, psi, acc => acc <+> wrapRecBox psi) emptyRecBox (gohDivisorBox n)
+  foldBox (\_, psi, acc => addAtKeyBox psi (MkBoxInt 1) acc) BoxLeaf (gohDivisorBox n)
 
 ||| Compile-time `QTT 0` check verifying `spreadZ` and `gohPsiFactor` instances satisfy `isPolyNumber`.
 public export

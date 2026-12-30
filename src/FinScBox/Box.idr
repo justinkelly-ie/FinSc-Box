@@ -88,6 +88,13 @@ extractMinBox (BoxNode _ l x c r) =
     Nothing => Just (x, c, r)
     Just (minK, minW, l') => Just (minK, minW, balanceBoxNode l' x c r)
 
+||| Returns the maximum-key `(k, c)` entry of a non-empty `Box c k` in O(log N) right-spine steps.
+public export
+maxEntryBox : Box c k -> Maybe (k, c)
+maxEntryBox BoxLeaf                   = Nothing
+maxEntryBox (BoxNode _ _ x c BoxLeaf) = Just (x, c)
+maxEntryBox (BoxNode _ _ _ _ r)       = maxEntryBox r
+
 ||| Deletes the root entry given left and right subtrees, rebalancing in O(log N).
 public export
 deleteRootBoxNode : Box c k -> k -> Box c k -> Box c k
@@ -722,6 +729,15 @@ MonoidCoord k => Neg (Box BoxInt k) where
 public export
 foldMapBox : Monoid m => (k -> v -> m) -> Box v k -> m
 foldMapBox f = foldBox (\k, w, acc => acc <+> f k w) neutral
+
+public export
+powNatNum : Num a => a -> Nat -> a
+powNatNum = powWith (fromInteger 1) (*)
+
+||| Multiplicative contraction `{ p_i : e_i } -> prod_i p_i^(e_i)` over any `Num a` `Box BoxInt a`.
+public export
+productBox : Num a => Box BoxInt a -> a
+productBox = foldBox (\p, e, acc => if e > 0 then acc * powNatNum p (boxToNat e) else acc) (fromInteger 1)
 
 ||| Symmetric unit-step stencil `sum_{a in axes} ([+stepFn a] + [-stepFn a])` over any `GroupCoord k`.
 public export

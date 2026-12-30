@@ -195,6 +195,12 @@ addSignedInvLaw (PosZ k) = subSDiag k
 addSignedInvLaw (NegZ k) = subSDiag k
 
 public export
+MonoidCoord Nat where
+  combine = (+)
+  origin  = Z
+  isOrderPreserving = True
+
+public export
 MonoidCoord SignedCoord where
   combine = addSigned
   origin  = ZeroZ

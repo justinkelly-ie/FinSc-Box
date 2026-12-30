@@ -111,11 +111,7 @@ collectSupportStats (MkRecBox rootB) =
       let (lNnz, lMass, lDeg) = collectBox left
           (rNnz, rMass, rDeg) = collectBox right
           absW     = weightMagnitude w
-          childDeg = case extractScalarKeyRecBox (MkRecBox innerBox) of
-                       Just expW => weightMagnitude expW
-                       Nothing   => case innerBox of
-                                      BoxLeaf => 0
-                                      _       => max (boxHeight innerBox) (boxMaxWeight innerBox)
+          childDeg = max (boxHeight innerBox) (boxMaxWeight innerBox)
           selfNnz  = the Nat (if isZero w then 0 else 1)
       in ( lNnz + selfNnz + rNnz
          , lMass + absW + rMass
@@ -459,11 +455,6 @@ public export
 scaleChildrenRecBox : BoxInt -> (RecBox BoxInt) -> RecBox BoxInt
 scaleChildrenRecBox d p = caretRecBox p (wrapRecBox (scalarKeyRecBox d))
 
-||| Scales every monomial exponent `x^k -> x^(d * k)` in a `(RecBox BoxInt)` polynomial via `caretRecBox`.
-public export
-scaleExponentsRecBox : Nat -> (RecBox BoxInt) -> RecBox BoxInt
-scaleExponentsRecBox d = scaleChildrenRecBox (cast d)
-
 ||| Partitions a `(RecBox BoxInt)` into null (`[]`, lightlike) vs. non-null (interior) support.
 public export
 partitionNullInteriorRecBox : (RecBox BoxInt) -> ((RecBox BoxInt), (RecBox BoxInt))
@@ -547,17 +538,6 @@ public export
 Neg (RecBox BoxInt) where
   negate = negateRecBox
   (-) = subRecBox
-
-
-public export
-powNatNum : Num a => a -> Nat -> a
-powNatNum = powWith (fromInteger 1) (*)
-
-||| Level-1 multiplicative contraction of a `(RecBox BoxInt)` of factors `{ p_i : e_i } -> prod_i p_i^(e_i)`
-||| via `*` (`hyperOp 1`), dual to `unwrapRecBox` (`{ k_i : w_i } -> sum_i w_i * k_i` via `+` / `hyperOp 0`).
-public export
-productRecBox : (RecBox BoxInt) -> RecBox BoxInt
-productRecBox = foldRecBox (\p, e, acc => if e > 0 then acc * powNatNum p (boxToNat e) else acc) 1
 
 public export
 castSupportRecBox : (MultisetWeight c, MultisetWeight d) => RecBox c -> RecBox d
